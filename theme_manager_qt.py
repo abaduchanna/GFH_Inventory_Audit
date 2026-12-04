@@ -152,6 +152,28 @@ class ThemeManagerQt:
                 background: transparent;
                 spacing: 6px;
             }}
+            QCheckBox::indicator {{
+                width: 16px;
+                height: 16px;
+                border: 1px solid {c['text_dim']};
+                border-radius: 3px;
+                background: {c.get('input', c['panel'])};
+            }}
+            QCheckBox::indicator:hover, QCheckBox::indicator:focus {{
+                border-color: {self.BRAND_RED};
+            }}
+            QCheckBox::indicator:checked {{
+                background: {self.BRAND_RED};
+                border-color: {self.BRAND_RED};
+                image: url("{_tick_png_path()}");
+            }}
+            QPushButton:focus {{
+                border: 2px solid {self.BRAND_RED};
+            }}
+            QLineEdit:focus, QComboBox:focus, QSpinBox:focus,
+            QPlainTextEdit:focus, QTextEdit:focus {{
+                border: 1px solid {self.BRAND_RED};
+            }}
             QTabWidget::pane {{
                 border: 1px solid {c['border']};
                 background: {c['bg']};
@@ -244,6 +266,34 @@ class ThemeManagerQt:
     @staticmethod
     def get_copyright_text():
         return f"Developed by www.3SVerse.com | Copyright (c) {datetime.now().year} | All rights reserved."
+
+
+def _tick_png_path():
+    """White check-mark PNG for the checked QCheckBox indicator (QSS needs a
+    file URL). Rendered once per process into the temp dir."""
+    import tempfile
+    path = os.path.join(tempfile.gettempdir(), "gfh_qt_tick.png")
+    if not os.path.exists(path):
+        try:
+            from PySide6.QtCore import Qt, QPointF
+            from PySide6.QtGui import QPixmap, QPainter, QPen, QColor, QPainterPath
+            pm = QPixmap(32, 32)
+            pm.fill(Qt.transparent)
+            p = QPainter(pm)
+            p.setRenderHint(QPainter.Antialiasing)
+            pen = QPen(QColor("#ffffff"), 4.5)
+            pen.setCapStyle(Qt.RoundCap)
+            pen.setJoinStyle(Qt.RoundJoin)
+            p.setPen(pen)
+            tick = QPainterPath(QPointF(7, 17))
+            tick.lineTo(13, 23)
+            tick.lineTo(25, 9)
+            p.drawPath(tick)
+            p.end()
+            pm.save(path, "PNG")
+        except Exception:
+            return ""
+    return path.replace("\\", "/")
 
 
 def apply_theme_to_app(app, theme_manager=None):

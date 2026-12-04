@@ -1,12 +1,11 @@
-from __future__ import annotations
-
-import sys
-from datetime import date
-from logo_handler import LogoHandler
-
-# Developed by www.3SVerse.com | Copyright © {date.today().year} | All rights reserved.
 """
-GFH Telecom LLC Inventory Audit v27
+GFH Telecom LLC Inventory Audit (PySide6/Qt build)
+==================================================
+
+Same tool as the Tkinter build, same data folder, same SQLite log, same
+WhatsApp Desktop automation - a PySide6 UI layer on the same business
+logic. See the Tkinter build's module docstring for the full feature
+description.
 
 What this app does
 1. Upload Inventory_Count_Result_Details.xlsx.
@@ -42,131 +41,13 @@ WhatsApp Desktop notes:
 - Default search shortcut is Ctrl+F. If your WhatsApp uses Ctrl+K for chat search,
   change SEARCH_SHORTCUT below to "ctrl+k".
 - District group routing uses the WhatsApp group names saved in the District DMs tab.
+
+Developed by www.3SVerse.com
 """
+from __future__ import annotations
 
-# ── Auto-install any missing pip packages ───────────────────────────────────
-def _auto_install_packages() -> None:
-    """Try every available installer until all packages are present."""
-    REQUIRED = [
-        ("PIL",         "pillow"),
-        ("openpyxl",    "openpyxl"),
-        ("pyautogui",   "pyautogui"),
-        ("win32api",    "pywin32"),
-        ("pygetwindow", "pygetwindow"),
-    ]
-    missing_pip = []
-    for import_name, pip_name in REQUIRED:
-        try:
-            __import__(import_name)
-        except ImportError:
-            missing_pip.append(pip_name)
-    if not missing_pip:
-        return
-
-    import subprocess as _sp
-    import sys as _sys
-    pkgs = missing_pip
-
-    # Show a quick tk splash with a LIVE loading bar so the user knows
-    # something is happening — the bar fills as each package installs
-    try:
-        import tkinter as _tk
-        from tkinter import ttk as _ttk
-        from theme_manager import ThemeManager, apply_theme_to_window, get_copyright_year
-        _splash = _tk.Tk()
-        _splash.title("GFH Inventory Audit — Installing packages…")
-        _splash.geometry("560x150")
-        _splash.resizable(False, False)
-        _splash_lbl = _tk.Label(
-            _splash,
-            text=f"Installing: {pkgs[0]} (1/{len(pkgs)})\nPlease wait — this runs once only…",
-            font=("Segoe UI", 11), pady=12,
-        )
-        _splash_lbl.pack()
-        _splash_bar = _ttk.Progressbar(
-            _splash, orient="horizontal", length=500,
-            mode="determinate", maximum=100, value=0,
-        )
-        _splash_bar.pack(pady=(0, 12))
-        _splash.update()
-    except Exception:
-        _splash = None
-
-    def _splash_step(done, total, name):
-        """Live splash update — fill the loading bar, refresh the label."""
-        if _splash is None:
-            return
-        try:
-            _splash_lbl.config(
-                text=f"Installing: {name} ({done}/{total})\n"
-                     "Please wait — this runs once only…"
-            )
-            _splash_bar.config(value=round(done / total * 100, 1))
-            _splash.update()
-        except Exception:
-            pass
-
-    installer_bases = [
-        [_sys.executable, "-m", "pip", "install", "--quiet"],
-        ["py", "-m", "pip", "install", "--quiet"],
-        ["python", "-m", "pip", "install", "--quiet"],
-        ["python3", "-m", "pip", "install", "--quiet"],
-        ["pip", "install", "--quiet"],
-        ["pip3", "install", "--quiet"],
-    ]
-    success = True
-    _total = len(pkgs)
-    for _i, _pkg in enumerate(pkgs):
-        _splash_step(_i, _total, _pkg)
-        _ok = False
-        for _base in installer_bases:
-            try:
-                r = _sp.run(_base + [_pkg], capture_output=True, timeout=240)
-                if r.returncode == 0:
-                    _ok = True
-                    break
-            except Exception:
-                continue
-        if not _ok:
-            success = False
-            break
-        _splash_step(_i + 1, _total, _pkg)
-
-    if _splash:
-        try:
-            _splash_lbl.config(
-                text="All packages installed — starting the app…"
-                if success
-                else "Package install failed — showing details…"
-            )
-            if success:
-                _splash_bar.config(value=100)
-            _splash.update()
-            _splash.after(700 if success else 1200, _splash.destroy)
-            _splash.mainloop()
-        except Exception:
-            pass
-
-    if not success:
-        try:
-            import tkinter as _tk2
-            from theme_manager import ThemeManager, apply_theme_to_window, get_copyright_year
-            import tkinter.messagebox as _mb
-            _r2 = _tk2.Tk(); _r2.withdraw()
-            _mb.showerror(
-                "Install failed",
-                f"Could not auto-install: {', '.join(pkgs)}\n\n"
-                "Please run manually in a Command Prompt:\n\n"
-                f"    py -m pip install {' '.join(pkgs)}",
-            )
-            _r2.destroy()
-        except Exception:
-            pass
-
-# Skip auto-install in frozen .exe (PyInstaller) — packages are already bundled
-if not getattr(sys, "frozen", False):
-    _auto_install_packages()
-
+import sys
+from datetime import date
 
 import csv
 import datetime as dt
@@ -190,12 +71,18 @@ from typing import Dict, Iterable, List, Optional, Tuple
 import xml.etree.ElementTree as ET
 import base64
 
+# ── Required package availability ──────────────────────────────────────────
+# The Tkinter build auto-installed missing packages behind a Tk splash
+# (see _auto_install_packages there). This Qt build follows the sibling
+# GFH_Inventory_Audit_Timesheet pattern instead: packages are probed at
+# import time and any shortfall is reported by _check_required_packages()
+# in main(), AFTER the QApplication exists so a QMessageBox can be shown.
+_MISSING: List[str] = []
+
 try:
-    import tkinter as tk
-    from theme_manager import ThemeManager, apply_theme_to_window, get_copyright_year
-    from tkinter import filedialog, messagebox, ttk, simpledialog
-except Exception as exc:
-    raise RuntimeError("Tkinter is required. Use the standard Windows Python installer.") from exc
+    import openpyxl
+except Exception:
+    _MISSING.append("openpyxl")
 
 try:
     from PIL import Image, ImageDraw, ImageFont, ImageTk
@@ -204,11 +91,39 @@ except Exception:
     ImageDraw = None
     ImageFont = None
     ImageTk = None
+    _MISSING.append("pillow")
 
 try:
-    import openpyxl
-except Exception as exc:
-    raise RuntimeError("openpyxl is required. Install with: py -m pip install openpyxl") from exc
+    # Presence checks only - no import. pyautogui/win32api/pygetwindow are
+    # imported lazily inside the WhatsApp sender itself, same as the
+    # Tkinter build.
+    import importlib.util as _ilu
+    if _ilu.find_spec("pyautogui") is None:
+        _MISSING.append("pyautogui")
+    if _ilu.find_spec("win32api") is None:
+        _MISSING.append("pywin32")
+    if _ilu.find_spec("pygetwindow") is None:
+        _MISSING.append("pygetwindow")
+except Exception:
+    pass
+
+from theme_manager_qt import ThemeManagerQt
+
+
+def _check_required_packages(app) -> None:
+    """Call once a QApplication exists. Mirrors the Tkinter build's
+    auto-install list; the Qt build shows a dialog instead of a Tk splash
+    when something is missing."""
+    from PySide6.QtWidgets import QMessageBox
+    if _MISSING:
+        QMessageBox.critical(
+            None, "GFH Telecom LLC Inventory Audit - missing packages",
+            "Required packages not installed:\n\n"
+            + "\n".join(f"  - {p}" for p in _MISSING)
+            + "\n\nInstall and reopen:\n\npip install " + " ".join(_MISSING),
+        )
+        sys.exit(1)
+
 
 APP_NAME = "GFH Telecom LLC Inventory Audit"
 EMBEDDED_LOGO_B64 = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "embedded_logo_b64.txt"), "r").read().strip() if not getattr(sys, "frozen", False) else open(os.path.join(getattr(sys, "_MEIPASS", "."), "assets", "embedded_logo_b64.txt"), "r").read().strip()
@@ -234,16 +149,28 @@ def _choose_app_dir() -> Path:
             pass
         return candidate
     except Exception as e:
-        import tkinter as _tk, tkinter.messagebox as _mb
-        _root = _tk.Tk(); _root.withdraw()
-        _mb.showerror(
-            "Folder not writable",
-            f"Cannot write to the data folder:\n"
-            f"  {candidate}\n\n"
-            f"Error: {e}\n\n"
-            f"Please ensure the folder is writable.",
-        )
-        _root.destroy()
+        # Qt port of the Tkinter build's messagebox: a QApplication usually
+        # does not exist yet at import time, so fall back to stderr.
+        try:
+            from PySide6.QtWidgets import QApplication, QMessageBox
+            _app = QApplication.instance()
+            if _app is not None:
+                QMessageBox.critical(
+                    None,
+                    "Folder not writable",
+                    f"Cannot write to the data folder:\n"
+                    f"  {candidate}\n\n"
+                    f"Error: {e}\n\n"
+                    f"Please ensure the folder is writable.",
+                )
+            else:
+                raise RuntimeError("no QApplication")
+        except Exception:
+            print(
+                f"Cannot write to the data folder:\n  {candidate}\n\nError: {e}\n\n"
+                f"Please ensure the folder is writable.",
+                file=sys.stderr,
+            )
         raise SystemExit(1)
 
 APP_DIR = _choose_app_dir()
@@ -314,7 +241,6 @@ SEND_MODE_LABELS = {
 }
 
 
-
 DEFAULT_STORE_MASTER = []
 
 def default_store_master_records() -> List[Dict[str, str]]:
@@ -373,6 +299,37 @@ def load_store_master_records(path: Path = STORE_CONFIG_PATH) -> List[Dict[str, 
         save_store_master_records(rows, path)
     return rows
 
+
+GFH_SQUARE_ICON_B64 = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "gfh_square_icon_b64.txt"), "r").read().strip() if not getattr(sys, "frozen", False) else open(os.path.join(getattr(sys, "_MEIPASS", "."), "assets", "gfh_square_icon_b64.txt"), "r").read().strip()
+
+
+def show_startup_error(exc: BaseException) -> None:
+    error_text = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+    try:
+        APP_DIR.mkdir(parents=True, exist_ok=True)
+        (APP_DIR / "startup_error.log").write_text(error_text, encoding="utf-8")
+    except Exception:
+        try:
+            Path(tempfile.gettempdir(), "gfh_inventory_audit_startup_error.log").write_text(error_text, encoding="utf-8")
+        except Exception:
+            pass
+    try:
+        # Qt port of the Tkinter build's hidden-root messagebox.
+        from PySide6.QtWidgets import QApplication, QMessageBox
+        _app = QApplication.instance() or QApplication(sys.argv)
+        QMessageBox.critical(None, "GFH Inventory Audit Error", str(exc))
+    except Exception:
+        print("GFH Inventory Audit Error:", exc)
+        print(error_text)
+
+
+
+
+# ===========================================================================
+# BUSINESS LOGIC (copied verbatim from GFH_Inventory_Audit.py — the Tkinter
+# build — except for the UI-toolkit-specific dialogs, which become Qt
+# dialogs; see _choose_app_dir / show_startup_error in the header section)
+# ===========================================================================
 
 @dataclass
 class VarianceRow:
@@ -574,7 +531,6 @@ def variance_key(store: str, imei: str, product: str, status: str, created_by: s
         safe_text(created_date).lower(),
     ])
     return hashlib.sha1(raw.encode("utf-8", errors="ignore")).hexdigest()
-
 
 
 # ── win32api keyboard fallback (for Python 3.14 where pynput breaks) ────────
@@ -2812,93 +2768,125 @@ class WhatsAppSender:
         self.log("Tip: use WhatsApp Web search (Ctrl+F) to find the group and paste the message.")
 
 
+# ==========================================================
+# QT UI LAYER
+# ==========================================================
+# The Tkinter UI class (tk.Tk subclass) becomes MainWindow(QMainWindow). Same
+# window title, same tab names/order (ttk.Notebook -> QTabWidget), same
+# widgets, same button labels, same dialogs (Toplevel -> QDialog,
+# messagebox -> QMessageBox, filedialog -> QFileDialog,
+# simpledialog -> QInputDialog), same behaviors; worker-thread UI updates
+# go through UIBridge(QObject) signals only.
+from PySide6.QtCore import Qt, QObject, Signal, QTimer, QThread, QMetaObject, Slot
+from PySide6.QtGui import QIcon, QColor, QKeySequence, QShortcut
+from PySide6.QtWidgets import (
+    QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
+    QLabel, QPushButton, QLineEdit, QComboBox, QCheckBox, QRadioButton,
+    QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView,
+    QTabWidget, QGroupBox, QSplitter, QMessageBox, QFileDialog,
+    QInputDialog, QFrame, QSizePolicy,
+)
+
+from header_manager_qt import FixedHeaderManagerQt
+from native_titlebar_qt import sync_titlebar_qt
 
 
-def show_startup_error(exc: BaseException) -> None:
-    error_text = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+def _extract_embedded_icon(b64, filename):
     try:
-        APP_DIR.mkdir(parents=True, exist_ok=True)
-        (APP_DIR / "startup_error.log").write_text(error_text, encoding="utf-8")
+        if not b64:
+            return None
+        import base64 as _b64
+        target = os.path.join(tempfile.gettempdir(), filename)
+        with open(target, "wb") as fh:
+            fh.write(_b64.b64decode(b64))
+        return target if os.path.isfile(target) else None
     except Exception:
-        try:
-            Path(tempfile.gettempdir(), "gfh_inventory_audit_startup_error.log").write_text(error_text, encoding="utf-8")
-        except Exception:
-            pass
+        return None
+
+
+def _set_window_icon_qt(window):
+    """Set taskbar + titlebar icon - same 3-tier resolution order as the
+    Tkinter build's window iconbitmap chain: _MEIPASS ICO files
+    first, then the .ico shipped beside the script, then the embedded
+    base64 icon decoded to %TEMP%."""
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        for ico_name in ("GFH_Inventory_Audit.ico", "gfh_telecom_llc_icon.ico"):
+            ico_path = os.path.join(meipass, ico_name)
+            if os.path.exists(ico_path):
+                window.setWindowIcon(QIcon(ico_path))
+                return
+    base_dir = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) \
+        else os.path.dirname(os.path.abspath(__file__))
+    ico_path = os.path.join(base_dir, "GFH_Inventory_Audit.ico")
+    if os.path.exists(ico_path):
+        window.setWindowIcon(QIcon(ico_path))
+        return
+    ico_path = os.path.join(base_dir, "gfh_telecom_llc_icon.ico")
+    if os.path.exists(ico_path):
+        window.setWindowIcon(QIcon(ico_path))
+        return
     try:
-        root = tk.Tk()
-        root.withdraw()
-        messagebox.showerror("GFH Inventory Audit Error", str(exc))
-        root.destroy()
+        ico_path = _extract_embedded_icon(EMBEDDED_ICON_B64, "gfh_audit_icon.ico")
+        if ico_path:
+            window.setWindowIcon(QIcon(ico_path))
     except Exception:
-        print("GFH Inventory Audit Error:", exc)
-        print(error_text)
+        pass
 
 
-GFH_SQUARE_ICON_B64 = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "gfh_square_icon_b64.txt"), "r").read().strip() if not getattr(sys, "frozen", False) else open(os.path.join(getattr(sys, "_MEIPASS", "."), "assets", "gfh_square_icon_b64.txt"), "r").read().strip()
+class UIBridge(QObject):
+    """Thread-safe UI update delivery (WhatsApp send worker threads -> GUI
+    thread). Replaces the Tkinter build's direct (technically unsafe)
+    cross-thread StringVar.set / messagebox / Treeview calls."""
+    status = Signal(str)
+    dialog = Signal(str, str, str)          # kind: info|warning|error
+    refresh_audit = Signal()
+    refresh_status = Signal()
 
 
-class GFHApp(tk.Tk):
+class _TkFillTable(QTableWidget):
+    """QTableWidget whose columns always fill the table width.
+
+    ttk.Treeview columns default to stretch=True: each column starts at
+    its configured width and any spare width is shared equally between
+    them, so the heading row always spans the whole table. A plain
+    QTableWidget keeps the fixed widths and leaves the rest of the header
+    empty - this ports the Tk behavior."""
+
+    _base_widths = ()
+
+    def set_base_widths(self, widths) -> None:
+        self._base_widths = tuple(int(w) for w in widths)
+        self._fill_columns()
+
+    def _fill_columns(self) -> None:
+        base = self._base_widths
+        if not base:
+            return
+        spare = self.viewport().width() - sum(base)
+        add, rest = divmod(max(0, spare), len(base))
+        header = self.horizontalHeader()
+        last = len(base) - 1
+        for col, width in enumerate(base):
+            if col < self.columnCount():
+                header.resizeSection(col, width + add + (rest if col == last else 0))
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._fill_columns()
+
+
+class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         _vp_hide(self)
-        self.title(APP_NAME)
+        self.setWindowTitle(APP_NAME)
         self._app_icon = None
-        # Windows groups windows in the taskbar by process/AppUserModelID;
-        # Dynamic screen resolution support: size to 90% of the screen and
-        # center it (DPI-aware), then stay a normal resizable top-level so
-        # Windows Snap (50% left/right, corners, Win+arrow) keeps working.
-        self._apply_dynamic_geometry()
-        # Set the window/taskbar icon. Using iconbitmap(default=...) — rather than
-        # plain iconbitmap(...) — is what makes Windows apply the icon to BOTH the
-        # title bar AND the taskbar button; plain iconbitmap only reliably updates
-        # the title bar. Try _MEIPASS (PyInstaller onefile extraction dir) first,
-        # falling back to the embedded base64 icon ONLY if the first attempt didn't
-        # actually succeed — previously both ran unconditionally, so the fallback
-        # silently clobbered a perfectly good icon with a mismatched one.
-        import sys as _sys, os as _os
-        _icon_set = False
-        _meipass = getattr(_sys, "_MEIPASS", None)
-        if _meipass:
-            for _ico_name in ("GFH_icon.ico", "gfh_telecom_llc_icon.ico"):
-                _ico_path = _os.path.join(_meipass, _ico_name)
-                if _os.path.exists(_ico_path):
-                    try:
-                        self.iconbitmap(default=_ico_path)
-                        _icon_set = True
-                    except Exception:
-                        _icon_set = False
-                    break
-        if not _icon_set:
-            # Also try running from source (not frozen): use the .ico shipped
-            # alongside the script directly, no need for the base64 fallback.
-            try:
-                _src_ico = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "GFH_icon.ico")
-                if _os.path.exists(_src_ico):
-                    self.iconbitmap(default=_src_ico)
-                    _icon_set = True
-            except Exception:
-                _icon_set = False
-        if not _icon_set:
-            # Last-resort fallback: decode EMBEDDED_ICON_B64 to %TEMP% and use that.
-            try:
-                import base64 as _b64, tempfile as _tf
-                _data = _b64.b64decode(EMBEDDED_ICON_B64.strip())
-                _tmp_dir = _os.environ.get("TEMP", _tf.gettempdir())
-                _ico_path = _os.path.join(_tmp_dir, "gfh_audit_icon.ico")
-                with open(_ico_path, "wb") as _f:
-                    _f.write(_data)
-                self.iconbitmap(default=_ico_path)
-                _icon_set = True
-            except Exception:
-                _icon_set = False
-        # Re-assert once after the window is mapped — on some Windows/DPI setups
-        # the taskbar button grabs its icon at map time and needs a second call
-        # once the window actually exists on screen.
-        if _icon_set:
-            try:
-                self.after(150, lambda: self.iconbitmap(default=_ico_path))
-            except Exception:
-                pass
+        # Set the window/taskbar icon. Same resolution order as the Tkinter
+        # build: _MEIPASS .ico first, the script-side .ico second, the
+        # embedded base64 icon last.
+        ensure_app_icon_files()
+        _set_window_icon_qt(self)
         self.zoom_scale = 1.0
         APP_DIR.mkdir(parents=True, exist_ok=True)
         IMAGE_DIR.mkdir(parents=True, exist_ok=True)
@@ -2911,135 +2899,164 @@ class GFHApp(tk.Tk):
         except Exception:
             self._db_mtime = 0.0
         self._db_sync_paused: bool = False   # paused while THIS instance is writing
-        self._db_sync_after_id = None        # cancellable after() handle
+        self._db_sync_after_id = None        # legacy cancellable handle (Tk after() port)
         self.master_store_records = self.db.store_master_records()
         self.current_inventory_records: List[Dict[str, str]] = []
         self.current_time_sheet_records: List[Dict[str, str]] = []
 
-        self.store_district_var = tk.StringVar(value="")
-        self.store_name_var = tk.StringVar(value="")
-        self.rep_name_var = tk.StringVar(value="")
-        self.rep_phone_var = tk.StringVar(value="")
-        self.dm_district_var = tk.StringVar(value="")
-        self.dm_name_var = tk.StringVar(value="")
-        self.dm_phone_var = tk.StringVar(value="")
-        self.wg_district_var = tk.StringVar(value="")
-        self.wg_group_name_var = tk.StringVar(value="")
-        self.store_search_var = tk.StringVar(value="")
-        self.rep_search_var = tk.StringVar(value="")
-        self.exclusion_search_var = tk.StringVar(value="")
-        self.exclusion_district_var = tk.StringVar(value="")
-        self.exclusion_product_var = tk.StringVar(value="")
-        self.exclusion_imei_var = tk.StringVar(value="")
-        self.exclusion_comments_var = tk.StringVar(value="")
-        self.selected_exclusion_key_var = tk.StringVar(value="")
+        # tk.StringVar/BooleanVar -> plain Python attributes or direct
+        # widget reads (R4). Entry-form fields live on the widgets built in
+        # _build_*_tab; the search/flag state lives here.
+        self.selected_exclusion_key: str = ""
+        self.status_text: str = "Select the Inventory_Count_Result_Details file, then click Load Variances. No data loaded yet."
+        self.summary_text: str = "No data loaded"
 
-        self.inventory_path = tk.StringVar(value="")
-        self.time_sheet_path = tk.StringVar(value="")
-        self.status_text = tk.StringVar(value="Select the Inventory_Count_Result_Details file, then click Load Variances. No data loaded yet.")
-        self.summary_text = tk.StringVar(value="No data loaded")
-        self.include_cleared = tk.BooleanVar(value=False)
-        self.send_only_unsent = tk.BooleanVar(value=SEND_ONLY_UNSENT_BY_DEFAULT)
-
-        self.status_send_mode = tk.StringVar(value="District")
-        self.status_district_filter = tk.StringVar(value="All Districts")
-        self.status_store_filter = tk.StringVar(value="All Stores")
-        self.status_search_any_var = tk.StringVar(value="")
-        self.status_search_district_var = tk.StringVar(value="")
-        self.status_search_store_var = tk.StringVar(value="")
-        self.status_search_status_var = tk.StringVar(value="")
-        self.status_search_rep_var = tk.StringVar(value="")
-
-        self.audit_send_mode = tk.StringVar(value="District")
-        self.audit_district_filter = tk.StringVar(value="All Districts")
-        self.audit_store_filter = tk.StringVar(value="All Stores")
-        self.audit_search_any_var = tk.StringVar(value="")
-        self.audit_search_district_var = tk.StringVar(value="")
-        self.audit_search_store_var = tk.StringVar(value="")
-        self.audit_search_product_var = tk.StringVar(value="")
-        self.audit_search_imei_var = tk.StringVar(value="")
-        self.audit_search_rep_var = tk.StringVar(value="")
-        self.final_district_var = tk.StringVar(value="All Districts")
-
-        self.loaded_keys: set[str] = set()
+        self.loaded_keys: set = set()
         self.data_loaded = False
         self.key_by_iid: Dict[str, str] = {}
 
         self.status_rows: List[InventoryStatusRow] = []
         self.status_row_by_key: Dict[str, InventoryStatusRow] = {}
         self.status_key_by_iid: Dict[str, str] = {}
-        self.status_checked_keys: set[str] = set()
-        self.audit_checked_keys: set[str] = set()
+        self.status_checked_keys: set = set()
+        self.audit_checked_keys: set = set()
 
-        self.theme_manager = ThemeManager("GFH Inventory Audit", app_name="VidaPay-GFH")
+        self._apply_dynamic_geometry()
+        self.theme_manager = ThemeManagerQt(default="dark", app_name="VidaPay-GFH")
         # Always start dark — override any saved light preference
         self.theme_manager.current_theme = "dark"
-        self._build_ui()
+
+        self._bridge = UIBridge()
+        self._bridge.status.connect(self._set_status_label)
+        self._bridge.dialog.connect(self._show_dialog)
+        self._bridge.refresh_audit.connect(self.refresh_table)
+        self._bridge.refresh_status.connect(self.refresh_status_table)
+
+        # ── Outer layout: header (navy) / body / footer copyright — exact
+        # FixedHeaderManagerQt order required by the port pattern.
+        central = QWidget()
+        self.setCentralWidget(central)
+        outer = QVBoxLayout(central)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+
+        self.header_mgr = FixedHeaderManagerQt(outer, title=APP_NAME)
+        self.header_mgr.set_logo(logo_path=str(HEADER_LOGO_PATH), text="GFH")
+        self.header_mgr.add_theme_toggle(self.theme_manager, callback=self._apply_theme)
+
+        body = QWidget()
+        body_layout = QVBoxLayout(body)
+        body_layout.setContentsMargins(14, 12, 14, 10)
+        body_layout.setSpacing(6)
+        outer.addWidget(body, 1)
+
+        self._build_ui_body(body_layout)
+
+        self.header_mgr.add_copyright(self.theme_manager, outer)   # LAST
+
         self.set_status(f"Ready. Data folder: {APP_DIR}")
         self._start_db_sync_poll()
-        self.protocol("WM_DELETE_WINDOW", self._on_close)
-        # Apply dark colors to all widgets now that they exist
-        colors = self.theme_manager.get_colors()
-        self.COLOR_BG = colors["bg"]
-        self.COLOR_TEXT = colors["text"]
-        self.COLOR_CARD = colors.get("panel", colors["bg"])
-        self.COLOR_PANEL_ALT = colors.get("panel_alt", colors["bg"])
-        self.COLOR_INPUT = colors.get("input", colors.get("panel", "#ffffff"))
-        self.COLOR_BORDER = colors.get("border", "#334")
-        self.COLOR_MUTED = colors.get("text_dim", "#8090b0")
-        # Generic theme first, app-specific styles last. Keeping this order
-        # identical to _apply_theme() prevents fonts/buttons/tabs changing
-        # appearance after the first light/dark toggle.
-        apply_theme_to_window(self, self.theme_manager)
-        self._apply_styles()
+        self._apply_row_tag_colors()
+        self._apply_theme()
+        self.resize(1400, 900)
+        # The Tk app opens maximized — replicate.
+        QTimer.singleShot(0, self.showMaximized)
+
+    # ── Window state save/restore for WhatsApp sending ──────────────────
+    # When WhatsApp Desktop is brought to the foreground, Windows can push
+    # this window behind it. These methods save the window geometry+state
+    # before WhatsApp is focused and restore it after (Qt port of the Tk
+    # geometry/state() pair).
+    def _on_gui_thread(self) -> bool:
+        try:
+            return QThread.currentThread() is self.thread()
+        except Exception:
+            return True
+
+    def _save_window_state(self) -> dict:
+        """Save the current window geometry and state (maximized/normal)
+        so it can be restored after WhatsApp steals focus.
+
+        Called from the WhatsApp-send worker thread. Qt widgets are not
+        thread-safe, so touching self.geometry()/self.windowState()
+        directly from that thread is undefined behavior and was freezing
+        the app. When off the GUI thread, marshal the read onto it with
+        a blocking queued invocation and wait for the result."""
+        if self._on_gui_thread():
+            return self._save_window_state_mainthread()
+        self._pending_window_state = {}
+        QMetaObject.invokeMethod(self, "_save_window_state_mainthread",
+                                  Qt.BlockingQueuedConnection)
+        return self._pending_window_state
+
+    @Slot()
+    def _save_window_state_mainthread(self) -> dict:
+        try:
+            state = {
+                "geometry": self.geometry(),
+                "state": self.windowState(),
+            }
+        except Exception:
+            state = {}
+        self._pending_window_state = state
+        return state
+
+    def _restore_window_state(self, saved: dict) -> None:
+        """Restore window geometry + state saved by _save_window_state.
+        Called after WhatsApp finishes sending — brings the app back to
+        the exact position/size/state it was in before.
+
+        Same cross-thread hazard as _save_window_state: setWindowState/
+        setGeometry/raise_/activateWindow must run on the GUI thread."""
+        self._pending_restore_state = saved
+        if self._on_gui_thread():
+            self._restore_window_state_mainthread()
+        else:
+            QMetaObject.invokeMethod(self, "_restore_window_state_mainthread",
+                                      Qt.BlockingQueuedConnection)
+
+    @Slot()
+    def _restore_window_state_mainthread(self) -> None:
+        saved = getattr(self, "_pending_restore_state", None)
+        if not saved:
+            return
+        try:
+            state = saved.get("state", Qt.WindowNoState)
+            geom = saved.get("geometry", None)
+            if state & Qt.WindowMaximized:
+                self.setWindowState(Qt.WindowMaximized)
+            elif geom is not None:
+                self.setGeometry(geom)
+            # Bring the app back to the foreground
+            try:
+                self.raise_()
+                self.activateWindow()
+            except Exception:
+                pass
+        except Exception:
+            pass
 
     def _apply_dynamic_geometry(self) -> None:
-        """Fill the entire work area (screen minus taskbar) BEFORE the window
-        is ever mapped, so the very first paint already looks maximized — the
-        old 90%-centered geometry plus a delayed state('zoomed') made the exe
-        visibly open centered and then jump to full screen.
-
-        Windows: the real work area is read via SystemParametersInfoW so the
-        taskbar is respected on any monitor/DPI. Other platforms fall back to
-        the full screen size. The window stays resizable so Windows Snap keeps
-        working, and state('zoomed') is still applied for a true maximize."""
+        """Fill the entire work area: the window opens TRUE MAXIMIZED
+        (QTimer.singleShot(0, showMaximized) in __init__), and the
+        maximized state is re-asserted once mapped (Qt port of the Tk
+        build's work-area geometry + state('zoomed') + reassert)."""
         try:
-            root = self.root
-            root.update_idletasks()
-            sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
-            w, h, x, y = sw, sh, 0, 0
-            try:
-                import ctypes
-
-                class _WORKAREA_RECT(ctypes.Structure):
-                    _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long),
-                                ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
-
-                _rect = _WORKAREA_RECT()
-                # 0x0030 = SPI_GETWORKAREA
-                if ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(_rect), 0):
-                    w = _rect.right - _rect.left
-                    h = _rect.bottom - _rect.top
-                    x = _rect.left
-                    y = _rect.top
-            except Exception:
-                h = max(0, sh - 48)  # taskbar fallback if the Win32 call fails
-            root.geometry(f"{max(640, min(w, sw))}x{max(480, min(h, sh))}+{max(0, x)}+{max(0, y)}")
-            root.minsize(min(1220, max(560, sw // 2)),
-                         min(740, max(420, sh // 2)))
-            root.resizable(True, True)
-            # Always open maximized: set the zoomed state BEFORE the window
-            # maps, then re-assert it once mapped (Tk can silently drop the
-            # zoomed state while mapping the window).
-            root.state("zoomed")
-            root.after(60, self._reassert_zoomed)
+            screen = QApplication.primaryScreen()
+            geo = screen.availableGeometry() if screen is not None else None
+            if geo is not None:
+                sw, sh = geo.width(), geo.height()
+                self.setMinimumSize(min(1220, max(560, sw // 2)),
+                                    min(740, max(420, sh // 2)))
+            self.setWindowState(Qt.WindowMaximized)
+            QTimer.singleShot(60, self._reassert_zoomed)
         except Exception:
             pass
 
     def _reassert_zoomed(self) -> None:
         """Re-assert the maximized state once the window has mapped."""
         try:
-            self.state("zoomed")
+            self.showMaximized()
         except Exception:
             pass
 
@@ -3056,72 +3073,6 @@ class GFHApp(tk.Tk):
         except Exception:
             return a
 
-    def _apply_styles(self) -> None:
-        sz = lambda n: max(6, round(n * self.zoom_scale))
-        s = self._style
-        s.configure("TFrame", background=self.COLOR_BG)
-        s.configure("Card.TFrame", background=self.COLOR_CARD)
-        s.configure("Brand.TFrame", background=self.COLOR_NAVY)
-        s.configure("TLabel", background=self.COLOR_BG, foreground=self.COLOR_TEXT, font=("Segoe UI", sz(10)))
-        s.configure("Header.TLabel", font=("Segoe UI", sz(19), "bold"), background=self.COLOR_NAVY, foreground="#FFFFFF")
-        s.configure("BrandSub.TLabel", font=("Segoe UI", sz(10), "bold"), background=self.COLOR_NAVY, foreground="#DCE2F2")
-        s.configure("Sub.TLabel", font=("Segoe UI", sz(10)), background=self.COLOR_BG, foreground=self.COLOR_MUTED)
-        # Neutral at rest, subtle navy hover/press. NOTE: the hover/press fill
-        # must NOT use the bright brand red — on Windows, ttk+GDI can leave a
-        # stale copy of a red-filled button behind the row (owner saw "double
-        # buttons"). Red stays on borders, tabs and selection only.
-        # This mapping is reapplied after every theme switch so the look never jumps.
-        s.configure("TButton", padding=(10, 6), font=("Segoe UI", sz(9), "bold"), background=self.COLOR_PANEL_ALT, foreground=self.COLOR_TEXT, bordercolor=self.COLOR_RED, focusthickness=1, focuscolor=self.COLOR_RED)
-        s.map(
-            "TButton",
-            background=[("disabled", self.COLOR_PANEL_ALT), ("pressed", self._mix_hex(self.COLOR_PANEL_ALT, "#000000", 0.28)), ("active", self._mix_hex(self.COLOR_PANEL_ALT, self.COLOR_TEXT, 0.12))],
-            foreground=[("disabled", self.COLOR_MUTED), ("pressed", "#FFFFFF"), ("active", "#FFFFFF")],
-            bordercolor=[("disabled", self.COLOR_BORDER), ("pressed", self.COLOR_RED), ("active", self.COLOR_RED)],
-        )
-        s.configure("TEntry",
-                    fieldbackground=self.COLOR_INPUT,
-                    foreground=self.COLOR_TEXT,
-                    selectforeground="#ffffff",
-                    selectbackground=self.COLOR_RED,
-                    insertcolor=self.COLOR_TEXT,
-                    bordercolor=self.COLOR_BORDER)
-        s.configure("TCombobox",
-                    fieldbackground=self.COLOR_INPUT,
-                    foreground=self.COLOR_TEXT,
-                    selectforeground=self.COLOR_TEXT,
-                    selectbackground=self.COLOR_INPUT,
-                    bordercolor=self.COLOR_BORDER,
-                    arrowcolor=self.COLOR_TEXT)
-        s.map("TCombobox",
-              fieldbackground=[("readonly", self.COLOR_INPUT), ("disabled", self.COLOR_PANEL_ALT)],
-              foreground=[("readonly", self.COLOR_TEXT), ("disabled", self.COLOR_MUTED)],
-              selectforeground=[("readonly", self.COLOR_TEXT)],
-              selectbackground=[("readonly", self.COLOR_INPUT)])
-        s.configure("TLabelframe", background=self.COLOR_BG, bordercolor=self.COLOR_BORDER, relief="solid")
-        s.configure("TLabelframe.Label", background=self.COLOR_BG, foreground=self.COLOR_TEXT, font=("Segoe UI", sz(10), "bold"))
-        s.configure("TNotebook", background=self.COLOR_BG, borderwidth=0)
-        s.configure("TNotebook.Tab", padding=(18, 9), font=("Segoe UI", sz(10), "bold"), background=self.COLOR_PANEL_ALT, foreground=self.COLOR_TEXT)
-        # Hover must read as brand RED with white text (same pattern as
-        # GFH_Audit_Automation). The old #FFE8EC pale-pink hover read as
-        # "white" — owner-reported: tabs turn white on mouse-over.
-        s.map(
-            "TNotebook.Tab",
-            background=[("active", self.COLOR_RED), ("selected", self.COLOR_RED)],
-            foreground=[("active", "#FFFFFF"), ("selected", "#FFFFFF")],
-        )
-        s.configure("Treeview", rowheight=max(20, round(32 * self.zoom_scale)), font=("Segoe UI", sz(10)), background=self.COLOR_CARD, fieldbackground=self.COLOR_CARD, foreground=self.COLOR_TEXT, bordercolor=self.COLOR_BORDER, borderwidth=1)
-        s.configure("Treeview.Heading", font=("Segoe UI", sz(10), "bold"), background=self.COLOR_NAVY, foreground="#FFFFFF", relief="flat")
-        # Without an explicit "active" (hover) map, ttk's built-in "clam" theme
-        # falls back to its own default light-gray hover color for the heading,
-        # which is why the header briefly flashed a different color on mouse-over.
-        # Pin every state to the same navy/white so hovering never changes it.
-        s.map(
-            "Treeview.Heading",
-            background=[("active", self.COLOR_NAVY), ("pressed", self.COLOR_NAVY), ("!active", self.COLOR_NAVY)],
-            foreground=[("active", "#FFFFFF"), ("pressed", "#FFFFFF"), ("!active", "#FFFFFF")],
-        )
-        s.map("Treeview", background=[("selected", self.COLOR_RED)], foreground=[("selected", "#FFFFFF")])
-
     def zoom_in(self, event=None) -> None:
         if self.zoom_scale < 2.0:
             self.zoom_scale = round(self.zoom_scale + 0.1, 1)
@@ -3133,148 +3084,121 @@ class GFHApp(tk.Tk):
             self.apply_zoom()
 
     def apply_zoom(self) -> None:
-        self._apply_styles()
-        self.update_idletasks()
+        """Scale the UI font (the Tk build scaled ttk style fonts; the Qt
+        build appends one app-wide font-size rule on top of the theme QSS)."""
+        self._apply_zoom_qss()
 
-    def _build_ui(self) -> None:
-        self._style = ttk.Style(self)
+    def _apply_zoom_qss(self) -> None:
+        app = QApplication.instance()
+        if app is None:
+            return
         try:
-            self._style.theme_use("clam")
+            size = max(6, round(13 * self.zoom_scale))
+            base = re.sub(r"\n?/\* gfh-zoom \*/ QWidget \{ font-size: \d+px; \}", "",
+                          app.styleSheet() or "")
+            app.setStyleSheet(base + f"\n/* gfh-zoom */ QWidget {{ font-size: {size}px; }}")
         except Exception:
             pass
 
-        self.COLOR_NAVY = "#090d26"   # matches theme_manager.py navy — header blends with logo
-        self.COLOR_RED = "#e83030"
-        self.COLOR_BG = "#F3F5FA"
-        self.COLOR_CARD = "#FFFFFF"
-        self.COLOR_TEXT = "#090d26"
-        self.COLOR_MUTED = "#5F6678"
-        self.COLOR_BORDER = "#D9DEEA"
-        self.COLOR_INPUT = "#FFFFFF"
-        self.COLOR_PANEL_ALT = "#eef0f6"
-        self.COLOR_SUCCESS = "#17A65B"
-
-        self.configure(bg=self.COLOR_BG)
-        self._apply_styles()
-
-        # ── Copyright bar (bottom) — dark navy always, centered, never theme-changed
-        _cbar = tk.Frame(self, bg="#090d26", height=24)
-        _cbar.pack(fill="x", side="bottom")
-        _cbar.pack_propagate(False)
-        _cbar._tag = "footer"
-        _clbl = tk.Label(
-            _cbar,
-            text=f"Developed by www.3SVerse.com | Copyright \u00a9 {date.today().year} | All rights reserved.",
-            font=("Segoe UI", 8), fg="#c7cbe0", bg="#090d26",
-        )
-        _clbl.pack(expand=True, fill="both")
-        _clbl._tag = "footer"
-
-
-        root = ttk.Frame(self, padding=14)
-        root.pack(fill="both", expand=True)
-
-        header = ttk.Frame(root, style="Brand.TFrame", padding=(18, 14))
-        header._tag = "header"
-        header.pack(fill="x")
-
-        self.header_logo_img = None
-        if HEADER_LOGO_PATH.exists() and Image is not None and ImageTk is not None:
-            try:
-                logo = Image.open(HEADER_LOGO_PATH).convert("RGBA")
-                scale = min(560 / logo.width, 116 / logo.height)
-                size = (max(1, int(logo.width * scale)), max(1, int(logo.height * scale)))
-                logo = logo.resize(size)
-                self.header_logo_img = ImageTk.PhotoImage(logo)
-                _logo_lbl = tk.Label(header, image=self.header_logo_img, bg=self.COLOR_NAVY, bd=0)
-                _logo_lbl.pack(side="left", padx=(0, 0))
-                _logo_lbl._tag = "header"
-            except Exception:
-                self.header_logo_img = None
-
-        # Red vertical divider between logo and title (GFH brand style)
-        _div = tk.Frame(header, bg=self.COLOR_RED, width=3)
-        _div.pack(side="left", fill="y", padx=(14, 14), pady=10)
-        _div._tag = "header"
-
-        # CENTER: Title — spans the ENTIRE header (relwidth=1.0, relheight=1.0)
-        # so anchor="center" centers text both H and V within the full header.
-        # lower() puts it behind logo/divider/theme button so they stay visible.
-        _title_lbl = ttk.Label(header, text=APP_NAME, style="Header.TLabel", anchor="center")
-        _title_lbl.place(relx=0.0, rely=0.0, relwidth=1.0, relheight=1.0)
-        _title_lbl.lower()
-
-        file_box = ttk.LabelFrame(root, text="Upload Files", padding=10)
-        file_box.pack(fill="x", pady=(12, 8))
-        self._file_row(file_box, 0, "Inventory_Count_Result_Details", self.inventory_path, self.pick_inventory)
-        self._file_row(file_box, 1, "Employee_Time_Sheet", self.time_sheet_path, self.pick_time_sheet)
-        ttk.Button(file_box, text="Load Variances", command=self.load_variances).grid(row=0, column=3, rowspan=2, padx=(12, 0), sticky="ns")
+    def _build_ui_body(self, body_layout) -> None:
+        """Upload Files box + notebook (6 tabs) + status bar. Same widget
+        labels and order as the Tkinter _build_ui()."""
+        file_box = QGroupBox("Upload Files")
+        grid = QGridLayout(file_box)
+        self.inventory_edit = QLineEdit()
+        self.time_sheet_edit = QLineEdit()
+        self._file_row(grid, 0, "Inventory_Count_Result_Details", self.inventory_edit, self.pick_inventory)
+        self._file_row(grid, 1, "Employee_Time_Sheet", self.time_sheet_edit, self.pick_time_sheet)
+        load_btn = QPushButton("Load Variances")
+        load_btn.clicked.connect(self.load_variances)
+        load_btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        grid.addWidget(load_btn, 0, 3, 2, 1)
         # + / − zoom buttons stacked vertically (+ on top, − on bottom)
-        zoom_frame = ttk.Frame(file_box)
-        zoom_frame.grid(row=0, column=4, rowspan=2, padx=(8, 0), sticky="ns")
-        ttk.Button(zoom_frame, text="+", width=3, command=self.zoom_in).pack(fill="x", pady=(0, 2))
-        ttk.Button(zoom_frame, text="−", width=3, command=self.zoom_out).pack(fill="x")
-        file_box.columnconfigure(1, weight=1)
-        self.bind("<Control-equal>", self.zoom_in)
-        self.bind("<Control-plus>", self.zoom_in)
-        self.bind("<Control-minus>", self.zoom_out)
+        zoom_frame = QWidget()
+        zl = QVBoxLayout(zoom_frame)
+        zl.setContentsMargins(0, 0, 0, 0)
+        plus_btn = QPushButton("+")
+        plus_btn.setFixedWidth(44)
+        plus_btn.clicked.connect(self.zoom_in)
+        minus_btn = QPushButton("−")
+        minus_btn.setFixedWidth(44)
+        minus_btn.clicked.connect(self.zoom_out)
+        zl.addWidget(plus_btn)
+        zl.addWidget(minus_btn)
+        grid.addWidget(zoom_frame, 0, 4, 2, 1)
+        grid.setColumnStretch(1, 1)
+        body_layout.addWidget(file_box)
 
-        self.notebook = ttk.Notebook(root)
-        self.notebook.pack(fill="both", expand=True, pady=(6, 0))
-        self.status_tab = ttk.Frame(self.notebook, padding=10)
-        self.audit_tab = ttk.Frame(self.notebook, padding=10)
-        self.store_tab = ttk.Frame(self.notebook, padding=10)
-        self.rep_tab = ttk.Frame(self.notebook, padding=10)
-        self.dm_tab = ttk.Frame(self.notebook, padding=10)
-        self.exclusion_tab = ttk.Frame(self.notebook, padding=10)
-        self.notebook.add(self.status_tab, text="Inventory Audit Status")
-        self.notebook.add(self.audit_tab, text="Variance Audit")
-        self.notebook.add(self.store_tab, text="Store List")
-        self.notebook.add(self.rep_tab, text="Employees")
-        self.notebook.add(self.dm_tab, text="District DMs")
-        self.notebook.add(self.exclusion_tab, text="Excluded Devices")
+        sc_zoom_in = QShortcut(QKeySequence("Ctrl+="), self)
+        sc_zoom_in.activated.connect(self.zoom_in)
+        sc_zoom_plus = QShortcut(QKeySequence("Ctrl++"), self)
+        sc_zoom_plus.activated.connect(self.zoom_in)
+        sc_zoom_out = QShortcut(QKeySequence("Ctrl+-"), self)
+        sc_zoom_out.activated.connect(self.zoom_out)
 
-        self._build_status_tab()
-        self._build_audit_tab()
-        self._build_store_tab()
-        self._build_rep_tab()
-        self._build_dm_tab()
-        self._build_exclusion_tab()
+        self.notebook = QTabWidget()
+        body_layout.addWidget(self.notebook, 1)
+        self.status_tab = QWidget()
+        self.audit_tab = QWidget()
+        self.store_tab = QWidget()
+        self.rep_tab = QWidget()
+        self.dm_tab = QWidget()
+        self.exclusion_tab = QWidget()
+        self.notebook.addTab(self.status_tab, "Inventory Audit Status")
+        self.notebook.addTab(self.audit_tab, "Variance Audit")
+        self.notebook.addTab(self.store_tab, "Store List")
+        self.notebook.addTab(self.rep_tab, "Employees")
+        self.notebook.addTab(self.dm_tab, "District DMs")
+        self.notebook.addTab(self.exclusion_tab, "Excluded Devices")
+
+        from boot_splash_qt import boot_progress as _bp
+        for _i, (_build, _label) in enumerate((
+                (self._build_status_tab, "status"),
+                (self._build_audit_tab, "audit"),
+                (self._build_store_tab, "stores"),
+                (self._build_rep_tab, "employees"),
+                (self._build_dm_tab, "district managers"),
+                (self._build_exclusion_tab, "exclusions"),
+        )):
+            _bp(40 + 45 * _i // 6, f"Loading {_label}...")
+            _build()
         self.refresh_store_accounts_table()
         self.refresh_sales_reps_table()
         self.refresh_district_managers_table()
         self.refresh_whatsapp_groups_table()
         self.refresh_device_exclusions_table()
 
-        status_bar = ttk.Label(root, textvariable=self.status_text, anchor="w", relief="sunken", padding=6, foreground=self.COLOR_NAVY, background="#E9ECF5")
-        status_bar.pack(fill="x", pady=(8, 0))
+        # Status bar — colors follow the active theme (set in _apply_theme).
+        self.status_bar = QLabel(self.status_text)
+        self.status_bar.setStyleSheet("background:#E9ECF5; color:#090d26; padding:6px;")
+        body_layout.addWidget(self.status_bar)
 
-        theme_btn = self.theme_manager.create_theme_toggle_button(header, callback=self._apply_theme)
-        theme_btn.pack(side="right")
+    def _file_row(self, grid, row: int, label: str, edit, command) -> None:
+        grid.addWidget(QLabel(label), row, 0)
+        grid.addWidget(edit, row, 1)
+        browse_btn = QPushButton("Browse")
+        browse_btn.clicked.connect(command)
+        browse_btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        grid.addWidget(browse_btn, row, 2)
 
-    def _apply_theme(self, colors=None):
-        """Apply theme colors to all widgets.
-
-        GFHApp inherits from tk.Tk, so `self` IS the root window.
-        Previous code used self.root which doesn't exist → AttributeError
-        → theme toggle silently did nothing.
-        """
-        # NOTE: the theme-toggle button (see create_theme_toggle_button/_on_toggle
-        # in theme_manager.py) invokes this callback as callback(new_theme), passing
-        # a plain "dark"/"light" string — not a colors dict. Always re-fetch the
-        # live colors dict from the theme manager instead of trusting `colors`.
+    def _apply_theme(self, colors=None) -> None:
+        """Apply theme colors to all widgets (Qt: one app-wide QSS;
+        native title bars re-synced inside apply_theme_to_app)."""
         colors = self.theme_manager.get_colors()
-        # Pass `self` (the tk.Tk root), not self.root (which doesn't exist)
-        self.theme_manager.apply_theme_to_window(self)
-
-        # apply_theme_to_window() sets the *actual* dark/light panel colors, but
-        # self.COLOR_BG / COLOR_CARD / COLOR_TEXT / COLOR_MUTED / COLOR_BORDER were
-        # hardcoded once at startup (always the light-mode values) and never
-        # updated. _apply_styles() below re-applies those hardcoded attributes to
-        # every ttk style, which was silently undoing the theme switch and made
-        # panels (TLabelframe, TFrame, Treeview, etc.) stay stuck in light colors
-        # even in dark mode. Sync them to the active theme first so the two style
-        # passes agree instead of fighting each other.
+        self.theme_manager.apply_theme_to_app(QApplication.instance())
+        self.header_mgr.update_for_theme()
+        # Re-apply native titlebar sync explicitly (apply_theme_to_app also
+        # walks all top-level widgets; this pins the main window).
+        try:
+            sync_titlebar_qt(self, dark=(self.theme_manager.current_theme == "dark"))
+        except Exception:
+            pass
+        try:
+            self.status_bar.setStyleSheet(
+                f"background:{colors.get('panel_alt', colors['panel'])}; "
+                f"color:{colors['text']}; padding:6px;")
+        except Exception:
+            pass
         self.COLOR_BG = colors["bg"]
         self.COLOR_CARD = colors["panel"]
         self.COLOR_TEXT = colors["text"]
@@ -3282,31 +3206,17 @@ class GFHApp(tk.Tk):
         self.COLOR_BORDER = colors["border"]
         self.COLOR_INPUT = colors.get("input", colors["panel"])
         self.COLOR_PANEL_ALT = colors.get("panel_alt", colors["panel"])
-        # COLOR_NAVY / COLOR_RED are brand-fixed and intentionally stay the same
-        # in both themes so buttons/tabs/headers keep matching the sun/moon toggle.
-
-        # apply_theme_to_window() re-styles generic ttk widgets (TButton, TNotebook.Tab, etc.)
-        # with theme-specific panel colors. Re-assert the brand button/tab styling right after
-        # so every button and the selected tab keeps matching the red sun/moon toggle button.
-        self._apply_styles()
-
-        # Force the Combobox popup listbox (which is a raw tk.Listbox, not themed by ttk)
-        # to match the current theme colors. Without this the popup stays white-on-white in dark mode.
+        # Row-highlight colors for the two audit tables MUST follow the
+        # active theme (same palette as the Tk _apply_row_tag_colors).
+        self._apply_row_tag_colors()
+        self._apply_zoom_qss()
+        # Recolor already-rendered rows with the new palette.
         try:
-            self.option_add("*TCombobox*Listbox.background", self.COLOR_INPUT)
-            self.option_add("*TCombobox*Listbox.foreground", self.COLOR_TEXT)
-            self.option_add("*TCombobox*Listbox.selectBackground", self.COLOR_RED)
-            self.option_add("*TCombobox*Listbox.selectForeground", "#ffffff")
-            self.option_add("*TCombobox*Listbox.font", f"{{Segoe UI}} 10")
+            if self.data_loaded:
+                self.refresh_status_table()
+                self.refresh_table()
         except Exception:
             pass
-
-        # Row-highlight tags for the Inventory Audit Status and Variance Audit
-        # tables MUST follow the active theme. Previously only "status_completed"
-        # was re-applied here, so pending/sent/cleared rows kept their light
-        # pastel backgrounds and looked like light-theme panels inside the dark
-        # theme. _apply_row_tag_colors() re-themes ALL of them.
-        self._apply_row_tag_colors()
 
     def _apply_row_tag_colors(self) -> None:
         """Theme-aware row highlight colors for the two audit tables.
@@ -3314,280 +3224,415 @@ class GFHApp(tk.Tk):
         Light theme keeps the classic pastel highlights:
             yellow = pending, blue = sent / completed-after-update, green = cleared.
         Dark theme swaps them for muted dark tints of the same families with
-        light text, so populated rows render as dark-theme panels instead of
-        light-theme ones.
+        light text (same values as the Tkinter tag_configure calls).
         """
         dark = getattr(self.theme_manager, "current_theme", "dark") == "dark"
         if dark:
-            pending   = ("#3a3117", "#ffd66e")   # dark yellow tint
-            sent      = ("#16324f", "#9ecbff")   # dark blue tint
-            cleared   = ("#17331f", "#8fe3a8")   # dark green tint
+            pending = ("#3a3117", "#ffd66e")   # dark yellow tint
+            sent = ("#16324f", "#9ecbff")      # dark blue tint
+            cleared = ("#17331f", "#8fe3a8")   # dark green tint
         else:
-            pending   = ("#FFF3CD", "#111827")
-            sent      = ("#D7ECFF", "#111827")
-            cleared   = ("#D9F7DF", "#111827")
-        normal_bg = getattr(self, "COLOR_CARD", None) or ("#141b38" if dark else "#ffffff")
-        normal_fg = getattr(self, "COLOR_TEXT", None) or ("#e8ecf7" if dark else "#111827")
+            pending = ("#FFF3CD", "#111827")
+            sent = ("#D7ECFF", "#111827")
+            cleared = ("#D9F7DF", "#111827")
+        colors = self.theme_manager.get_colors()
+        normal_bg = getattr(self, "COLOR_CARD", None) or colors.get("panel", ("#141b38" if dark else "#ffffff"))
+        normal_fg = getattr(self, "COLOR_TEXT", None) or colors.get("text", ("#e8ecf7" if dark else "#111827"))
+        self._row_tag_colors = {
+            "status_pending": (pending[0], pending[1]),
+            "status_completed_after_update": (sent[0], sent[1]),
+            "status_completed_sent": (cleared[0], cleared[1]),
+            "status_completed": (normal_bg, normal_fg),
+            "variance_pending": (pending[0], pending[1]),
+            "variance_sent": (sent[0], sent[1]),
+            "variance_cleared": (cleared[0], cleared[1]),
+        }
+
+    def _paint_row(self, table, row: int, tag: str) -> None:
+        """Apply the theme colors of a Tk row-tag to every item of one
+        QTableWidget row."""
+        colors = getattr(self, "_row_tag_colors", {})
+        bg, fg = colors.get(tag, (None, None))
+        if bg is None:
+            return
+        for col in range(table.columnCount()):
+            item = table.item(row, col)
+            if item is not None:
+                item.setBackground(QColor(bg))
+                item.setForeground(QColor(fg))
+
+    def _make_table(self, headers, widths, multi_select=False) -> QTableWidget:
+        """ttk.Treeview(show='headings') -> QTableWidget. Same headings,
+        same column widths, read-only, row selection, Qt-native scrollbars."""
+        table = _TkFillTable(0, len(headers))
+        table.setHorizontalHeaderLabels(headers)
+        table.verticalHeader().setVisible(False)
+        table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        table.setSelectionMode(QAbstractItemView.ExtendedSelection if multi_select
+                               else QAbstractItemView.SingleSelection)
+        table.setWordWrap(False)
+        table.setTextElideMode(Qt.ElideRight)
+        for col, width in enumerate(widths):
+            table.setColumnWidth(col, width)
+        table.set_base_widths(widths)
+        return table
+
+    def _wire_sorting(self, table) -> None:
+        """Heading-click sort with reverse toggle on re-click (port of the
+        Tkinter sort_any_tree heading command binding)."""
+        header = table.horizontalHeader()
+        header.setSectionsClickable(True)
+        header.setSortIndicatorShown(True)
+
+        def _on_section(logical_index: int) -> None:
+            state = getattr(table, "_gfh_sort_reverse", {})
+            reverse = not state.get(logical_index, False)
+            state[logical_index] = reverse
+            table._gfh_sort_reverse = state
+            self.sort_any_tree(table, logical_index, reverse)
+
+        header.sectionClicked.connect(_on_section)
+
+    @staticmethod
+    def sort_any_tree(table, col: int, reverse: bool) -> None:
+        """Sort a QTableWidget by column value (ttk.Treeview heading-sort
+        port; repeated clicks reverse the order)."""
+        table.sortItems(col, Qt.DescendingOrder if reverse else Qt.AscendingOrder)
+        table.horizontalHeader().setSortIndicator(
+            col, Qt.DescendingOrder if reverse else Qt.AscendingOrder)
+
+    @staticmethod
+    def _combo_set(combo, value: str) -> None:
+        """Select `value` in a combo (Tk combobox.set() port); a value not
+        in the list clears the selection to blank, same as setting a Tk
+        textvariable to "".  """
+        combo.setCurrentIndex(combo.findText(value))
+
+    # ── Status / dialog helpers (worker threads -> UIBridge) ────────────
+    def set_status(self, text: str) -> None:
+        self.status_text = text
+        self._bridge.status.emit(text)
+
+    def _set_status_label(self, text: str) -> None:
+        self.status_text = text
+        self.status_bar.setText(text)
         try:
-            if hasattr(self, "status_tree"):
-                self.status_tree.tag_configure("status_pending", background=pending[0], foreground=pending[1])
-                self.status_tree.tag_configure("status_completed_after_update", background=sent[0], foreground=sent[1])
-                self.status_tree.tag_configure("status_completed_sent", background=cleared[0], foreground=cleared[1])
-                # "status_completed" (no special status yet) looks like a normal,
-                # un-highlighted row — it tracks the current theme's card/list colors.
-                self.status_tree.tag_configure("status_completed", background=normal_bg, foreground=normal_fg)
-        except Exception:
-            pass
-        try:
-            if hasattr(self, "audit_tree"):
-                self.audit_tree.tag_configure("variance_pending", background=pending[0], foreground=pending[1])
-                self.audit_tree.tag_configure("variance_sent", background=sent[0], foreground=sent[1])
-                self.audit_tree.tag_configure("variance_cleared", background=cleared[0], foreground=cleared[1])
+            self.status_bar.repaint()
         except Exception:
             pass
 
+    def _worker_dialog(self, kind: str, title: str, text: str) -> None:
+        """Show a messagebox from a worker thread — marshaled to the GUI
+        thread through the UIBridge (Tk messagebox calls in the send
+        threads were cross-thread already; Qt requires the GUI thread)."""
+        self._bridge.dialog.emit(kind, title, text)
+
+    def _show_dialog(self, kind: str, title: str, text: str) -> None:
+        if kind == "error":
+            QMessageBox.critical(self, title, text)
+        elif kind == "warning":
+            QMessageBox.warning(self, title, text)
+        else:
+            QMessageBox.information(self, title, text)
+
+    # ------------------------------------------------------------
+    # TAB 1: Inventory Audit Status
+    # ------------------------------------------------------------
     def _build_status_tab(self) -> None:
-        controls = ttk.LabelFrame(self.status_tab, text="Send Inventory Audit Status", padding=10)
-        controls.pack(fill="x", pady=(0, 5))
-        ttk.Label(controls, text="Send by:").grid(row=0, column=0, sticky="w")
-        status_mode = ttk.Combobox(controls, textvariable=self.status_send_mode, values=["District", "Store", "Sales Rep"], state="readonly", width=14)
-        status_mode.grid(row=0, column=1, padx=(6, 12), sticky="w")
-        ttk.Label(controls, text="District filter:").grid(row=0, column=2, sticky="w")
-        self.status_district_combo = ttk.Combobox(controls, textvariable=self.status_district_filter, values=["All Districts"], state="readonly", width=22)
-        self.status_district_combo.grid(row=0, column=3, padx=(6, 12), sticky="w")
-        self.status_district_combo.bind("<<ComboboxSelected>>", self.on_status_district_change)
-        ttk.Label(controls, text="Store filter:").grid(row=0, column=4, sticky="w")
-        self.status_store_combo = ttk.Combobox(controls, textvariable=self.status_store_filter, values=["All Stores"], state="readonly", width=24)
-        self.status_store_combo.grid(row=0, column=5, padx=(6, 12), sticky="w")
-        self.status_store_combo.bind("<<ComboboxSelected>>", self.on_status_store_change)
-        ttk.Button(controls, text="Check Current Filter", command=self.auto_check_status_rows).grid(row=0, column=6, padx=(0, 6))
-        ttk.Button(controls, text="Check Pending Only", command=self.auto_check_pending_status_rows).grid(row=0, column=7, padx=(0, 6))
-        ttk.Button(controls, text="Clear Checkmarks", command=self.clear_status_checkmarks).grid(row=0, column=8, padx=(0, 6))
-        ttk.Button(controls, text="Send Status Image", command=self.send_checked_status).grid(row=0, column=9, padx=(0, 6))
-        ttk.Button(controls, text="Add Store", command=self.add_store_prompt).grid(row=0, column=10, padx=(0, 6))
-        ttk.Button(controls, text="Open Folder", command=self.open_app_folder).grid(row=0, column=11, padx=(0, 6))
+        tab_outer = QVBoxLayout(self.status_tab)
+        tab_outer.setContentsMargins(10, 10, 10, 10)
 
-        # Search — single row
-        status_search_box = ttk.LabelFrame(self.status_tab, text="Search Inventory Audit Status", padding=8)
-        status_search_box.pack(fill="x", pady=(0, 5))
-        status_search_fields = [
-            ("Any", self.status_search_any_var, 14),
-            ("District", self.status_search_district_var, 12),
-            ("Store", self.status_search_store_var, 14),
-            ("Status", self.status_search_status_var, 12),
-            ("Rep", self.status_search_rep_var, 14),
-        ]
-        for idx, (label, var, width) in enumerate(status_search_fields):
-            ttk.Label(status_search_box, text=label + ":").grid(row=0, column=idx * 2, sticky="w", padx=(0, 2))
-            ent = ttk.Entry(status_search_box, textvariable=var, width=width)
-            ent.grid(row=0, column=idx * 2 + 1, sticky="w", padx=(0, 6))
-            ent.bind("<KeyRelease>", lambda _e: self.refresh_status_table())
-        ttk.Button(status_search_box, text="Clear", command=self.clear_status_search).grid(row=0, column=10, sticky="w")
+        controls = QGroupBox("Send Inventory Audit Status")
+        # Two stacked rows (filters + action buttons) - see brow below.
+        controls_col = QVBoxLayout(controls)
+        crow = QHBoxLayout()
+        controls_col.addLayout(crow)
+        crow.addWidget(QLabel("Send by:"))
+        self.status_send_mode_combo = QComboBox()
+        self.status_send_mode_combo.addItems(["District", "Store", "Sales Rep"])
+        crow.addWidget(self.status_send_mode_combo)
+        crow.addSpacing(12)
+        crow.addWidget(QLabel("District filter:"))
+        self.status_district_combo = QComboBox()
+        self.status_district_combo.addItem("All Districts")
+        # activated = user selection only (same trigger as <<ComboboxSelected>>)
+        self.status_district_combo.activated.connect(lambda _i: self.on_status_district_change())
+        crow.addWidget(self.status_district_combo)
+        crow.addSpacing(12)
+        crow.addWidget(QLabel("Store filter:"))
+        self.status_store_combo = QComboBox()
+        self.status_store_combo.addItem("All Stores")
+        self.status_store_combo.activated.connect(lambda _i: self.on_status_store_change())
+        crow.addWidget(self.status_store_combo)
+        crow.addSpacing(6)
+        crow.addStretch(1)
+        # Buttons live on their OWN row: sharing one row with the three
+        # filter combos overflows narrow windows and Qt squeezes every
+        # button below its size hint so the text clips mid-word.
+        brow = QHBoxLayout()
+        for text, fn in (("Check Current Filter", self.auto_check_status_rows),
+                         ("Check Pending Only", self.auto_check_pending_status_rows),
+                         ("Clear Checkmarks", self.clear_status_checkmarks),
+                         ("Send Status Image", self.send_checked_status),
+                         ("Add Store", self.add_store_prompt),
+                         ("Open Folder", self.open_app_folder)):
+            btn = QPushButton(text)
+            btn.clicked.connect(fn)
+            btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            brow.addWidget(btn)
+        controls_col.addLayout(brow)
+        tab_outer.addWidget(controls)
 
-        cols = ("district", "store", "status", "rep_name", "checkbox")
-        self.status_tree = ttk.Treeview(self.status_tab, columns=cols, show="headings", selectmode="browse", height=12)
-        headings = {
-            "district": "District",
-            "store": "Store",
-            "status": "Status",
-            "rep_name": "Rep Name",
-            "checkbox": "Checkbox",
-        }
-        widths = {"district": 130, "store": 200, "status": 110, "rep_name": 170, "checkbox": 95}
-        for col in cols:
-            self.status_tree.heading(col, text=headings[col], command=lambda c=col: self.sort_any_tree(self.status_tree, c, False))
-            self.status_tree.column(col, width=widths[col], minwidth=80, anchor="w")
-        self.status_tree.column("checkbox", anchor="center")
-        # Row tag colors are theme-aware and (re-)applied by
-        # _apply_row_tag_colors() — here AND on every theme toggle — so rows
-        # no longer render with light-theme pastels inside the dark theme.
-        self._apply_row_tag_colors()
-        ttk.Label(
-            self.status_tab,
-            text="Colors: Yellow = Pending, Blue = Completed after updated sheet load, Green = Completed and sent to WhatsApp.",
-            style="Sub.TLabel",
-        ).pack(anchor="w", pady=(0, 4))
-        yscroll = ttk.Scrollbar(self.status_tab, orient="vertical", command=self.status_tree.yview)
-        xscroll = ttk.Scrollbar(self.status_tab, orient="horizontal", command=self.status_tree.xview)
-        self.status_tree.configure(yscrollcommand=yscroll.set, xscrollcommand=xscroll.set)
-        xscroll.pack(side="bottom", fill="x")
-        self.status_tree.pack(side="left", fill="both", expand=True)
-        yscroll.pack(side="right", fill="y")
-        self.status_tree.bind("<Button-1>", self.on_status_tree_click)
+        search_box = QGroupBox("Search Inventory Audit Status")
+        srow = QHBoxLayout(search_box)
+        for label, attr, width in (("Any", "status_search_any", 100),
+                                   ("District", "status_search_district", 85),
+                                   ("Store", "status_search_store", 100),
+                                   ("Status", "status_search_status", 85),
+                                   ("Rep", "status_search_rep", 100)):
+            srow.addWidget(QLabel(label + ":"))
+            edit = QLineEdit()
+            edit.setMinimumWidth(width)
+            edit.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            edit.textChanged.connect(lambda _t: self.refresh_status_table())
+            setattr(self, attr + "_edit", edit)
+            srow.addWidget(edit)
+        clear_btn = QPushButton("Clear")
+        clear_btn.clicked.connect(self.clear_status_search)
+        srow.addWidget(clear_btn)
+        tab_outer.addWidget(search_box)
 
+        legend = QLabel("Colors: Yellow = Pending, Blue = Completed after updated sheet load, Green = Completed and sent to WhatsApp.")
+        tab_outer.addWidget(legend)
+
+        self.status_tree = self._make_table(
+            ["District", "Store", "Status", "Rep Name", "Checkbox"],
+            [130, 200, 110, 170, 95])
+        self._wire_sorting(self.status_tree)
+        self.status_tree.itemClicked.connect(self.on_status_tree_click)
+        tab_outer.addWidget(self.status_tree, 1)
+
+    # ------------------------------------------------------------
+    # TAB 2: Variance Audit
+    # ------------------------------------------------------------
     def _build_audit_tab(self) -> None:
-        # ── Variance Audit Controls — filters on row 1, actions on row 2 ────
-        # Two fixed rows, no horizontal scroll canvas needed.
-        send_box = ttk.LabelFrame(self.audit_tab, text="Variance Audit Controls", padding=10)
-        send_box.pack(fill="x", pady=(0, 5))
+        tab_outer = QVBoxLayout(self.audit_tab)
+        tab_outer.setContentsMargins(10, 10, 10, 10)
 
-        # Row 0: filters
-        ttk.Label(send_box, text="Send by:").grid(row=0, column=0, sticky="w")
-        audit_mode_picker = ttk.Combobox(send_box, textvariable=self.audit_send_mode, values=["District", "Store", "Sales Rep"], state="readonly", width=14)
-        audit_mode_picker.grid(row=0, column=1, padx=(6, 10), sticky="w")
-        ttk.Label(send_box, text="District filter:").grid(row=0, column=2, sticky="w")
-        self.audit_district_combo = ttk.Combobox(send_box, textvariable=self.audit_district_filter, values=["All Districts"], state="readonly", width=20)
-        self.audit_district_combo.grid(row=0, column=3, padx=(6, 10), sticky="w")
-        self.audit_district_combo.bind("<<ComboboxSelected>>", self.on_audit_district_change)
-        ttk.Label(send_box, text="Store filter:").grid(row=0, column=4, sticky="w")
-        self.audit_store_combo = ttk.Combobox(send_box, textvariable=self.audit_store_filter, values=["All Stores"], state="readonly", width=22)
-        self.audit_store_combo.grid(row=0, column=5, padx=(6, 10), sticky="w")
-        self.audit_store_combo.bind("<<ComboboxSelected>>", self.on_audit_store_change)
-        ttk.Checkbutton(send_box, text="Only unsent", variable=self.send_only_unsent).grid(row=0, column=6, padx=(0, 4), sticky="w")
-        ttk.Checkbutton(send_box, text="Show cleared", variable=self.include_cleared, command=self.refresh_table).grid(row=0, column=7, sticky="w", padx=(4, 0))
-
+        send_box = QGroupBox("Variance Audit Controls")
+        grid = QGridLayout(send_box)
+        # Row 0: filters in their own row layout, so each label hugs its
+        # combo instead of sharing the stretched button columns below.
+        filters = QHBoxLayout()
+        grid.addLayout(filters, 0, 0, 1, 6)
+        filters.addWidget(QLabel("Send by:"))
+        self.audit_send_mode_combo = QComboBox()
+        self.audit_send_mode_combo.addItems(["District", "Store", "Sales Rep"])
+        self.audit_send_mode_combo.setMinimumWidth(170)
+        filters.addWidget(self.audit_send_mode_combo)
+        filters.addSpacing(12)
+        filters.addWidget(QLabel("District filter:"))
+        self.audit_district_combo = QComboBox()
+        self.audit_district_combo.addItem("All Districts")
+        self.audit_district_combo.activated.connect(lambda _i: self.on_audit_district_change())
+        self.audit_district_combo.setMinimumWidth(170)
+        filters.addWidget(self.audit_district_combo)
+        filters.addSpacing(12)
+        filters.addWidget(QLabel("Store filter:"))
+        self.audit_store_combo = QComboBox()
+        self.audit_store_combo.addItem("All Stores")
+        self.audit_store_combo.activated.connect(lambda _i: self.on_audit_store_change())
+        self.audit_store_combo.setMinimumWidth(170)
+        filters.addWidget(self.audit_store_combo)
+        filters.addSpacing(12)
+        self.send_only_unsent_check = QCheckBox("Only unsent")
+        self.send_only_unsent_check.setChecked(bool(SEND_ONLY_UNSENT_BY_DEFAULT))
+        filters.addWidget(self.send_only_unsent_check)
+        self.include_cleared_check = QCheckBox("Show cleared")
+        self.include_cleared_check.toggled.connect(lambda _on: self.refresh_table())
+        filters.addWidget(self.include_cleared_check)
+        filters.addStretch(1)
         # Row 1: actions
-        ttk.Button(send_box, text="Check Current Filter", command=self.auto_check_audit_rows).grid(row=1, column=0, padx=(0, 6), pady=(8, 0), sticky="w")
-        ttk.Button(send_box, text="Clear Checkmarks", command=self.clear_audit_checkmarks).grid(row=1, column=1, padx=(0, 6), pady=(8, 0), sticky="w")
-        ttk.Button(send_box, text="Send Checked Variance Image", command=self.send_checked_variances).grid(row=1, column=2, padx=(0, 6), pady=(8, 0), sticky="w")
-        ttk.Button(send_box, text="Send Selected Image", command=self.send_selected).grid(row=1, column=3, padx=(0, 6), pady=(8, 0), sticky="w")
-        ttk.Button(send_box, text="Send Pending", command=self.send_pending).grid(row=1, column=4, padx=(0, 6), pady=(8, 0), sticky="w")
-        ttk.Button(send_box, text="Mark Cleared", command=lambda: self.mark_selected(True)).grid(row=1, column=5, padx=(0, 6), pady=(8, 0), sticky="w")
-        ttk.Button(send_box, text="Mark Not Cleared", command=lambda: self.mark_selected(False)).grid(row=1, column=6, padx=(0, 6), pady=(8, 0), sticky="w")
-        ttk.Button(send_box, text="Export Log", command=self.export_log).grid(row=1, column=7, padx=(0, 6), pady=(8, 0), sticky="w")
-        ttk.Button(send_box, text="Open Folder", command=self.open_app_folder).grid(row=1, column=8, padx=(0, 6), pady=(8, 0), sticky="w")
-        ttk.Button(send_box, text="Clear UI", command=self.clear_current_ui).grid(row=1, column=9, padx=(0, 6), pady=(8, 0), sticky="w")
-        ttk.Button(send_box, text="Copy IMEI", command=self.copy_selected_imei).grid(row=1, column=10, padx=(0, 6), pady=(8, 0), sticky="w")
+        for col, (text, fn) in enumerate((
+                ("Check Current Filter", self.auto_check_audit_rows),
+                ("Clear Checkmarks", self.clear_audit_checkmarks),
+                ("Send Checked Variance Image", self.send_checked_variances),
+                ("Send Selected Image", self.send_selected),
+                ("Send Pending", self.send_pending),
+                ("Mark Cleared", lambda: self.mark_selected(True)),
+                ("Mark Not Cleared", lambda: self.mark_selected(False)),
+                ("Export Log", self.export_log),
+                ("Open Folder", self.open_app_folder),
+                ("Clear UI", self.clear_current_ui),
+                ("Copy IMEI", self.copy_selected_imei)), start=0):
+            btn = QPushButton(text)
+            btn.clicked.connect(fn)
+            # Two button rows - 11 buttons in one grid row overflow narrow
+            # windows and Qt squeezes them until the labels clip mid-word.
+            btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            grid.addWidget(btn, 1 if col < 6 else 2, col if col < 6 else col - 6)
+            if col < 6:
+                grid.setColumnStretch(col, 1)
+        tab_outer.addWidget(send_box)
 
-        # ── Final Send Actions ─────────────────────────────────────────────
-        action_box = ttk.LabelFrame(self.audit_tab, text="Final Send Actions", padding=(10, 6))
-        action_box.pack(fill="x", pady=(0, 5))
-        ttk.Label(action_box, text="District:").grid(row=0, column=0, sticky="w")
-        self.final_district_combo = ttk.Combobox(action_box, textvariable=self.final_district_var, values=["All Districts"], state="readonly", width=22)
-        self.final_district_combo.grid(row=0, column=1, padx=(6, 12), sticky="w")
-        ttk.Button(action_box, text="Send Starting Message", command=self.send_starting_message).grid(row=0, column=2, padx=(0, 6))
-        ttk.Button(action_box, text="Send Reminder 1", command=lambda: self.send_reminder(1)).grid(row=0, column=3, padx=(0, 6))
-        ttk.Button(action_box, text="Send Reminder 2", command=lambda: self.send_reminder(2)).grid(row=0, column=4, padx=(0, 6))
-        ttk.Button(action_box, text="Send Reminder 3", command=lambda: self.send_reminder(3)).grid(row=0, column=5, padx=(0, 6))
-        ttk.Button(action_box, text="Send Final District Result", command=self.send_final_district_result).grid(row=0, column=6, padx=(0, 6))
+        action_box = QGroupBox("Final Send Actions")
+        arow = QHBoxLayout(action_box)
+        arow.addWidget(QLabel("District:"))
+        self.final_district_combo = QComboBox()
+        self.final_district_combo.addItem("All Districts")
+        arow.addWidget(self.final_district_combo)
+        arow.addSpacing(12)
+        start_btn = QPushButton("Send Starting Message")
+        start_btn.clicked.connect(self.send_starting_message)
+        start_btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        arow.addWidget(start_btn)
+        for n in (1, 2, 3):
+            btn = QPushButton(f"Send Reminder {n}")
+            btn.clicked.connect(lambda _c=False, num=n: self.send_reminder(num))
+            btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            arow.addWidget(btn)
+        final_btn = QPushButton("Send Final District Result")
+        final_btn.clicked.connect(self.send_final_district_result)
+        final_btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        arow.addWidget(final_btn)
+        tab_outer.addWidget(action_box)
 
-        # Search box — single row
-        search_box = ttk.LabelFrame(self.audit_tab, text="Search Variance Rows", padding=8)
-        search_box.pack(fill="x", pady=(0, 5))
-        search_fields = [
-            ("Any", self.audit_search_any_var, 14),
-            ("District", self.audit_search_district_var, 12),
-            ("Store", self.audit_search_store_var, 14),
-            ("Product", self.audit_search_product_var, 16),
-            ("IMEI", self.audit_search_imei_var, 14),
-            ("Rep", self.audit_search_rep_var, 12),
-        ]
-        for idx, (label, var, width) in enumerate(search_fields):
-            ttk.Label(search_box, text=label + ":").grid(row=0, column=idx * 2, sticky="w", padx=(0, 2))
-            ent = ttk.Entry(search_box, textvariable=var, width=width)
-            ent.grid(row=0, column=idx * 2 + 1, sticky="w", padx=(0, 6))
-            ent.bind("<KeyRelease>", lambda _e: self.refresh_table())
-        ttk.Button(search_box, text="Clear", command=self.clear_audit_search).grid(row=0, column=12, sticky="w")
+        search_box = QGroupBox("Search Variance Rows")
+        srow = QHBoxLayout(search_box)
+        for label, attr, width in (("Any", "audit_search_any", 100),
+                                   ("District", "audit_search_district", 85),
+                                   ("Store", "audit_search_store", 100),
+                                   ("Product", "audit_search_product", 115),
+                                   ("IMEI", "audit_search_imei", 100),
+                                   ("Rep", "audit_search_rep", 85)):
+            srow.addWidget(QLabel(label + ":"))
+            edit = QLineEdit()
+            edit.setMinimumWidth(width)
+            edit.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            edit.textChanged.connect(lambda _t: self.refresh_table())
+            setattr(self, attr + "_edit", edit)
+            srow.addWidget(edit)
+        clear_btn = QPushButton("Clear")
+        clear_btn.clicked.connect(self.clear_audit_search)
+        srow.addWidget(clear_btn)
+        tab_outer.addWidget(search_box)
 
-        columns = ("district", "store", "product", "imei", "status", "rep_name", "clearance", "checkbox")
-        self.audit_tree = ttk.Treeview(self.audit_tab, columns=columns, show="headings", selectmode="extended", height=12)
-        headings = {
-            "district": "District",
-            "store": "Store",
-            "product": "Product",
-            "imei": "IMEI",
-            "status": "Status",
-            "rep_name": "Rep Name",
-            "clearance": "Clearance",
-            "checkbox": "Checkbox",
-        }
-        widths = {"district": 110, "store": 150, "product": 280, "imei": 130, "status": 100, "rep_name": 170, "clearance": 110, "checkbox": 85}
-        for col in columns:
-            self.audit_tree.heading(col, text=headings[col], command=lambda c=col: self.sort_any_tree(self.audit_tree, c, False))
-            self.audit_tree.column(col, width=widths[col], minwidth=80, anchor="w")
-        self.audit_tree.column("checkbox", anchor="center")
-        # Theme-aware row tags — same mechanism as the status tab (see
-        # _apply_row_tag_colors); re-applied on every theme toggle.
-        self._apply_row_tag_colors()
-        ttk.Label(
-            self.audit_tab,
-            text="Colors: Yellow = Pending variance, Blue = Sent to WhatsApp, Green = Cleared.",
-            style="Sub.TLabel",
-        ).pack(anchor="w", pady=(0, 4))
-        yscroll = ttk.Scrollbar(self.audit_tab, orient="vertical", command=self.audit_tree.yview)
-        xscroll = ttk.Scrollbar(self.audit_tab, orient="horizontal", command=self.audit_tree.xview)
-        self.audit_tree.configure(yscrollcommand=yscroll.set, xscrollcommand=xscroll.set)
-        xscroll.pack(side="bottom", fill="x")
-        self.audit_tree.pack(side="left", fill="both", expand=True)
-        yscroll.pack(side="right", fill="y")
-        self.audit_tree.bind("<Double-1>", self.on_audit_double_click)
-        self.audit_tree.bind("<Button-1>", self.on_audit_tree_click)
-        self.audit_tree.bind("<Control-c>", self.copy_selected_imei)
-        self.audit_tree.bind("<Button-3>", self.copy_selected_imei)
+        legend = QLabel("Colors: Yellow = Pending variance, Blue = Sent to WhatsApp, Green = Cleared.")
+        tab_outer.addWidget(legend)
 
+        self.audit_tree = self._make_table(
+            ["District", "Store", "Product", "IMEI", "Status", "Rep Name", "Clearance", "Checkbox"],
+            [110, 150, 280, 130, 100, 170, 110, 85], multi_select=True)
+        self._wire_sorting(self.audit_tree)
+        self.audit_tree.itemClicked.connect(self.on_audit_tree_click)
+        self.audit_tree.itemDoubleClicked.connect(lambda _item: self.on_audit_double_click())
+        self.audit_tree.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.audit_tree.customContextMenuRequested.connect(lambda _pos: self.copy_selected_imei())
+        sc_copy = QShortcut(QKeySequence("Ctrl+C"), self.audit_tree)
+        sc_copy.activated.connect(self.copy_selected_imei)
+        tab_outer.addWidget(self.audit_tree, 1)
+
+
+    # ------------------------------------------------------------
+    # TAB 3: Store List
+    # ------------------------------------------------------------
     def _build_store_tab(self) -> None:
-        form = ttk.LabelFrame(self.store_tab, text="Add or Update Store", padding=10)
-        form.pack(fill="x", pady=(0, 8))
-        ttk.Label(form, text="District").grid(row=0, column=0, sticky="w", padx=(0, 6), pady=3)
-        self._store_district_combo = ttk.Combobox(
-            form,
-            textvariable=self.store_district_var,
-            values=self.db.all_known_districts(),
-            width=20,
-        )
-        self._store_district_combo.grid(row=0, column=1, sticky="w", padx=(0, 12), pady=3)
-        ttk.Label(form, text="Store").grid(row=0, column=2, sticky="w", padx=(0, 6), pady=3)
-        ttk.Entry(form, textvariable=self.store_name_var, width=32).grid(row=0, column=3, sticky="w", padx=(0, 12), pady=3)
-        ttk.Button(form, text="Save Store", command=self.save_store_account_from_form).grid(row=0, column=4, padx=(0, 6), pady=3)
-        ttk.Button(form, text="Import XLSX", command=self.import_store_accounts_file).grid(row=0, column=5, padx=(0, 6), pady=3)
-        ttk.Button(form, text="Download Template", command=self.download_store_accounts_template).grid(row=0, column=7, padx=(0, 6), pady=3)
-        ttk.Button(form, text="Delete Selected", command=self.delete_selected_store_account).grid(row=0, column=6, padx=(0, 6), pady=3)
-        ttk.Button(form, text="Clear Form", command=self.clear_store_form).grid(row=0, column=8, padx=(0, 6), pady=3)
+        tab_outer = QVBoxLayout(self.store_tab)
+        tab_outer.setContentsMargins(10, 10, 10, 10)
 
-        # Search bar for Store List
-        store_search_box = ttk.Frame(self.store_tab)
-        store_search_box.pack(fill="x", pady=(0, 8))
-        ttk.Label(store_search_box, text="Search:").pack(side="left", padx=(0, 6))
-        store_search_entry = ttk.Entry(store_search_box, textvariable=self.store_search_var, width=40)
-        store_search_entry.pack(side="left", padx=(0, 8))
-        store_search_entry.bind("<KeyRelease>", lambda _e: self.refresh_store_accounts_table())
-        ttk.Button(store_search_box, text="Clear", command=lambda: (self.store_search_var.set(""), self.refresh_store_accounts_table())).pack(side="left")
+        form = QGroupBox("Add or Update Store")
+        grid = QGridLayout(form)
+        grid.addWidget(QLabel("District"), 0, 0)
+        self._store_district_combo = QComboBox()
+        self._store_district_combo.addItems(self.db.all_known_districts())
+        self._store_district_combo.setFixedWidth(140)
+        grid.addWidget(self._store_district_combo, 0, 1)
+        grid.addWidget(QLabel("Store"), 0, 2)
+        self.store_name_edit = QLineEdit()
+        self.store_name_edit.setFixedWidth(230)
+        grid.addWidget(self.store_name_edit, 0, 3)
+        for col, (text, fn) in enumerate((
+                ("Save Store", self.save_store_account_from_form),
+                ("Import XLSX", self.import_store_accounts_file),
+                ("Delete Selected", self.delete_selected_store_account),
+                ("Download Template", self.download_store_accounts_template),
+                ("Clear Form", self.clear_store_form)), start=4):
+            btn = QPushButton(text)
+            btn.clicked.connect(fn)
+            btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            grid.addWidget(btn, 0, col)
+            grid.setColumnStretch(col, 1)
+        tab_outer.addWidget(form)
 
-        columns = ("district", "store")
-        self.store_tree = ttk.Treeview(self.store_tab, columns=columns, show="headings", selectmode="browse", height=12)
-        headings = {
-            "district": "District",
-            "store": "Store",
-        }
-        widths = {"district": 220, "store": 360}
-        for col in columns:
-            self.store_tree.heading(col, text=headings[col], command=lambda c=col: self.sort_any_tree(self.store_tree, c, False))
-            self.store_tree.column(col, width=widths[col], minwidth=120, anchor="w")
-        self.store_tree.pack(fill="both", expand=True)
-        self.store_tree.bind("<<TreeviewSelect>>", self.on_store_account_select)
+        store_search_box = QWidget()
+        srow = QHBoxLayout(store_search_box)
+        srow.setContentsMargins(0, 0, 0, 0)
+        srow.addWidget(QLabel("Search:"))
+        self.store_search_edit = QLineEdit()
+        self.store_search_edit.setMinimumWidth(290)
+        self.store_search_edit.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.store_search_edit.textChanged.connect(lambda _t: self.refresh_store_accounts_table())
+        srow.addWidget(self.store_search_edit)
+        clear_btn = QPushButton("Clear")
+        clear_btn.clicked.connect(lambda: (self.store_search_edit.clear(), self.refresh_store_accounts_table()))
+        srow.addWidget(clear_btn)
+        tab_outer.addWidget(store_search_box)
 
+        self.store_tree = self._make_table(["District", "Store"], [220, 360])
+        self._wire_sorting(self.store_tree)
+        self.store_tree.itemSelectionChanged.connect(self.on_store_account_select)
+        tab_outer.addWidget(self.store_tree, 1)
+
+    # ------------------------------------------------------------
+    # TAB 4: Employees
+    # ------------------------------------------------------------
     def _build_rep_tab(self) -> None:
-        form = ttk.LabelFrame(self.rep_tab, text="Add or Update Employee Phone", padding=10)
-        form.pack(fill="x", pady=(0, 8))
-        ttk.Label(form, text="Employee Name").grid(row=0, column=0, sticky="w", padx=(0, 6), pady=3)
-        ttk.Entry(form, textvariable=self.rep_name_var, width=32).grid(row=0, column=1, sticky="w", padx=(0, 12), pady=3)
-        ttk.Label(form, text="Phone Number").grid(row=0, column=2, sticky="w", padx=(0, 6), pady=3)
-        ttk.Entry(form, textvariable=self.rep_phone_var, width=24).grid(row=0, column=3, sticky="w", padx=(0, 12), pady=3)
-        ttk.Button(form, text="Save Employee", command=self.save_sales_rep_from_form).grid(row=0, column=4, padx=(0, 6), pady=3)
-        ttk.Button(form, text="Import XLSX", command=self.import_employees_file).grid(row=0, column=5, padx=(0, 6), pady=3)
-        ttk.Button(form, text="Download Template", command=self.download_employees_template).grid(row=0, column=8, padx=(0, 6), pady=3)
-        ttk.Button(form, text="Export Excel", command=self.export_employees_file).grid(row=0, column=6, padx=(0, 6), pady=3)
-        ttk.Button(form, text="Delete Selected", command=self.delete_selected_sales_rep).grid(row=0, column=7, padx=(0, 6), pady=3)
-        ttk.Button(form, text="Clear Form", command=self.clear_rep_form).grid(row=0, column=9, padx=(0, 6), pady=3)
+        tab_outer = QVBoxLayout(self.rep_tab)
+        tab_outer.setContentsMargins(10, 10, 10, 10)
 
-        # Search bar for Employees
-        rep_search_box = ttk.Frame(self.rep_tab)
-        rep_search_box.pack(fill="x", pady=(0, 8))
-        ttk.Label(rep_search_box, text="Search:").pack(side="left", padx=(0, 6))
-        rep_search_entry = ttk.Entry(rep_search_box, textvariable=self.rep_search_var, width=40)
-        rep_search_entry.pack(side="left", padx=(0, 8))
-        rep_search_entry.bind("<KeyRelease>", lambda _e: self.refresh_sales_reps_table())
-        ttk.Button(rep_search_box, text="Clear", command=lambda: (self.rep_search_var.set(""), self.refresh_sales_reps_table())).pack(side="left")
+        form = QGroupBox("Add or Update Employee Phone")
+        grid = QGridLayout(form)
+        grid.addWidget(QLabel("Employee Name"), 0, 0)
+        self.rep_name_edit = QLineEdit()
+        self.rep_name_edit.setFixedWidth(230)
+        grid.addWidget(self.rep_name_edit, 0, 1)
+        grid.addWidget(QLabel("Phone Number"), 0, 2)
+        self.rep_phone_edit = QLineEdit()
+        self.rep_phone_edit.setFixedWidth(170)
+        grid.addWidget(self.rep_phone_edit, 0, 3)
+        for col, (text, fn) in enumerate((
+                ("Save Employee", self.save_sales_rep_from_form),
+                ("Import XLSX", self.import_employees_file),
+                ("Export Excel", self.export_employees_file),
+                ("Delete Selected", self.delete_selected_sales_rep),
+                ("Download Template", self.download_employees_template),
+                ("Clear Form", self.clear_rep_form)), start=4):
+            btn = QPushButton(text)
+            btn.clicked.connect(fn)
+            btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            grid.addWidget(btn, 0, col)
+            grid.setColumnStretch(col, 1)
+        tab_outer.addWidget(form)
 
-        columns = ("rep_name", "phone")
-        self.rep_tree = ttk.Treeview(self.rep_tab, columns=columns, show="headings", selectmode="browse", height=12)
-        self.rep_tree.heading("rep_name", text="Employee Name", command=lambda: self.sort_any_tree(self.rep_tree, "rep_name", False))
-        self.rep_tree.heading("phone", text="Phone Number", command=lambda: self.sort_any_tree(self.rep_tree, "phone", False))
-        self.rep_tree.column("rep_name", width=320, minwidth=120, anchor="w")
-        self.rep_tree.column("phone", width=220, minwidth=120, anchor="w")
-        self.rep_tree.pack(fill="both", expand=True)
-        self.rep_tree.bind("<<TreeviewSelect>>", self.on_sales_rep_select)
+        rep_search_box = QWidget()
+        srow = QHBoxLayout(rep_search_box)
+        srow.setContentsMargins(0, 0, 0, 0)
+        srow.addWidget(QLabel("Search:"))
+        self.rep_search_edit = QLineEdit()
+        self.rep_search_edit.setMinimumWidth(290)
+        self.rep_search_edit.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.rep_search_edit.textChanged.connect(lambda _t: self.refresh_sales_reps_table())
+        srow.addWidget(self.rep_search_edit)
+        clear_btn = QPushButton("Clear")
+        clear_btn.clicked.connect(lambda: (self.rep_search_edit.clear(), self.refresh_sales_reps_table()))
+        srow.addWidget(clear_btn)
+        tab_outer.addWidget(rep_search_box)
 
+        self.rep_tree = self._make_table(["Employee Name", "Phone Number"], [320, 220])
+        self._wire_sorting(self.rep_tree)
+        self.rep_tree.itemSelectionChanged.connect(self.on_sales_rep_select)
+        tab_outer.addWidget(self.rep_tree, 1)
 
     # ── Download import templates (extractor pattern) ─────────────────────
     def _save_import_template_xlsx(self, sheet_title, initial_file, headers,
@@ -3599,16 +3644,17 @@ class GFHApp(tk.Tk):
             from openpyxl.styles import Font, PatternFill
             from openpyxl.utils import get_column_letter
         except ImportError:
-            messagebox.showerror(
+            QMessageBox.critical(
+                self,
                 "Missing Dependency",
                 "openpyxl is required to build the template.\n\nInstall it with:\n  pip install openpyxl",
             )
             return
-        save_path = filedialog.asksaveasfilename(
-            title="Save import template",
-            defaultextension=".xlsx",
-            initialfile=initial_file,
-            filetypes=[("Excel file", "*.xlsx")],
+        save_path, _selected = QFileDialog.getSaveFileName(
+            self,
+            "Save import template",
+            initial_file,
+            "Excel file (*.xlsx)",
         )
         if not save_path:
             return
@@ -3626,16 +3672,17 @@ class GFHApp(tk.Tk):
                 ws.append(row)
             wb.save(save_path)
         except Exception as exc:
-            messagebox.showerror("Template Failed", f"Could not create the template:\n\n{exc}")
+            QMessageBox.critical(self, "Template Failed", f"Could not create the template:\n\n{exc}")
             return
-        messagebox.showinfo(
+        QMessageBox.information(
+            self,
             "Template Ready",
             f"Template saved:\n{save_path}\n\n"
             f"Columns: {column_hint}\n\n"
             f"{done_note}",
         )
         try:
-            self.log(f"Import template saved: {save_path}")
+            self.set_status(f"Import template saved: {save_path}")
         except Exception:
             pass
 
@@ -3682,12 +3729,11 @@ class GFHApp(tk.Tk):
         )
 
     def import_store_accounts_file(self) -> None:
-        path = filedialog.askopenfilename(
-            title="Import Store List XLSX",
-            filetypes=[
-                ("Excel Files", "*.xlsx *.xlsm *.xls"),
-                ("All Files", "*.*"),
-            ],
+        path, _selected = QFileDialog.getOpenFileName(
+            self,
+            "Import Store List XLSX",
+            "",
+            "Excel Files (*.xlsx *.xlsm *.xls);;All Files (*.*)",
         )
         if not path:
             return
@@ -3699,11 +3745,11 @@ class GFHApp(tk.Tk):
             if suffix in {".xlsx", ".xlsm", ".xls"}:
                 records = read_xlsx_records(path)
             else:
-                messagebox.showerror("Unsupported file", "Please select an Excel file.")
+                QMessageBox.critical(self, "Unsupported file", "Please select an Excel file.")
                 return
 
             if not records:
-                messagebox.showerror("Empty file", "No store rows found in the selected file.")
+                QMessageBox.critical(self, "Empty file", "No store rows found in the selected file.")
                 return
 
             sample = records[0]
@@ -3717,7 +3763,8 @@ class GFHApp(tk.Tk):
                 missing.append("Store")
 
             if missing:
-                messagebox.showerror(
+                QMessageBox.critical(
+                    self,
                     "Missing columns",
                     "Missing required column(s): " + ", ".join(missing) +
                     "\n\nRequired headers: District, Store",
@@ -3745,7 +3792,7 @@ class GFHApp(tk.Tk):
             self.populate_audit_filters()
 
             if self.data_loaded:
-                source_name = os.path.basename(self.inventory_path.get().strip()) if self.inventory_path.get().strip() else ""
+                source_name = os.path.basename(self.inventory_edit.text().strip()) if self.inventory_edit.text().strip() else ""
                 self.status_rows, status_summary = build_inventory_status_rows(
                     self.current_inventory_records,
                     self.current_time_sheet_records,
@@ -3756,41 +3803,44 @@ class GFHApp(tk.Tk):
                 self.db.upsert_inventory_status_rows(self.status_rows)
                 self.refresh_status_table()
 
-            messagebox.showinfo(
+            QMessageBox.information(
+                self,
                 "Import complete",
                 f"Replaced saved store list with {imported} row(s).\nSkipped {skipped} invalid row(s).\n\nThis list will stay saved until the next upload.",
             )
             self.set_status(f"Store list replaced from file. Saved: {imported}. Skipped: {skipped}.")
         except Exception as exc:
             traceback.print_exc()
-            messagebox.showerror("Import failed", str(exc))
+            QMessageBox.critical(self, "Import failed", str(exc))
             self.set_status("Store list import failed.")
 
     def refresh_store_accounts_table(self) -> None:
         if not hasattr(self, "store_tree"):
             return
-        for item in self.store_tree.get_children():
-            self.store_tree.delete(item)
-        search = self.store_search_var.get().strip().lower() if hasattr(self, "store_search_var") else ""
+        self.store_tree.setRowCount(0)
+        search = self.store_search_edit.text().strip().lower() if hasattr(self, "store_search_edit") else ""
         for row in self.db.store_accounts():
             district = row.get("District", "")
             store = row.get("Store", "")
             if search and search not in district.lower() and search not in store.lower():
                 continue
-            iid = row.get("StoreKey", normalize_store(store))
-            self.store_tree.insert(
-                "",
-                "end",
-                iid=iid,
-                values=(district, store),
-            )
+            iid = self.store_tree.rowCount()
+            self.store_tree.insertRow(iid)
+            self.store_tree.setItem(iid, 0, QTableWidgetItem(district))
+            self.store_tree.setItem(iid, 1, QTableWidgetItem(store))
+            self.store_tree.item(iid, 0).setData(Qt.UserRole, row.get("StoreKey", normalize_store(store)))
 
     def refresh_entry_form_districts(self) -> None:
         """Refresh all entry-form district comboboxes from the DB."""
         districts = self.db.all_known_districts()
         for combo in (self._store_district_combo, self._wg_district_combo, self._dm_district_combo, self._exclusion_district_combo):
             try:
-                combo["values"] = districts
+                current = combo.currentText()
+                combo.blockSignals(True)
+                combo.clear()
+                combo.addItems(districts)
+                self._combo_set(combo, current)
+                combo.blockSignals(False)
             except Exception:
                 pass
         # Also refresh the audit and status filter combos
@@ -3800,12 +3850,11 @@ class GFHApp(tk.Tk):
             self.populate_status_filters()
 
     def import_employees_file(self) -> None:
-        path = filedialog.askopenfilename(
-            title="Import Employees XLSX",
-            filetypes=[
-                ("Excel Files", "*.xlsx *.xlsm *.xls"),
-                ("All Files", "*.*"),
-            ],
+        path, _selected = QFileDialog.getOpenFileName(
+            self,
+            "Import Employees XLSX",
+            "",
+            "Excel Files (*.xlsx *.xlsm *.xls);;All Files (*.*)",
         )
         if not path:
             return
@@ -3817,11 +3866,11 @@ class GFHApp(tk.Tk):
             if suffix in {".xlsx", ".xlsm", ".xls"}:
                 records = read_xlsx_records(path)
             else:
-                messagebox.showerror("Unsupported file", "Please select an Excel file.")
+                QMessageBox.critical(self, "Unsupported file", "Please select an Excel file.")
                 return
 
             if not records:
-                messagebox.showerror("Empty file", "No employee rows found in the selected file.")
+                QMessageBox.critical(self, "Empty file", "No employee rows found in the selected file.")
                 return
 
             sample = records[0]
@@ -3854,7 +3903,8 @@ class GFHApp(tk.Tk):
                 missing.append("Phone Number")
 
             if missing:
-                messagebox.showerror(
+                QMessageBox.critical(
+                    self,
                     "Missing columns",
                     "Missing required column(s): " + ", ".join(missing) +
                     "\n\nRequired headers: Employee Name, Phone Number",
@@ -3875,30 +3925,30 @@ class GFHApp(tk.Tk):
                 imported += 1
 
             self.refresh_sales_reps_table()
-            messagebox.showinfo(
+            QMessageBox.information(
+                self,
                 "Import complete",
                 f"Imported or updated {imported} employee phone row(s).\nSkipped {skipped} invalid row(s).\n\nEmployees stay saved until you delete them.",
             )
             self.set_status(f"Imported employees from file. Imported: {imported}. Skipped: {skipped}.")
         except Exception as exc:
             traceback.print_exc()
-            messagebox.showerror("Import failed", str(exc))
+            QMessageBox.critical(self, "Import failed", str(exc))
             self.set_status("Employee import failed.")
 
     def export_employees_file(self) -> None:
         rows = self.db.sales_reps()
         if not rows:
-            messagebox.showinfo("No employees", "No employees are saved in the database yet.")
+            QMessageBox.information(self, "No employees", "No employees are saved in the database yet.")
             return
 
         stamp = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
         default_name = f"GFH_Employees_{stamp}.xlsx"
-        path = filedialog.asksaveasfilename(
-            title="Export Employees Excel",
-            initialdir=str(EXPORT_DIR),
-            initialfile=default_name,
-            defaultextension=".xlsx",
-            filetypes=[("Excel Files", "*.xlsx")],
+        path, _selected = QFileDialog.getSaveFileName(
+            self,
+            "Export Employees Excel",
+            str(EXPORT_DIR / default_name),
+            "Excel Files (*.xlsx)",
         )
         if not path:
             return
@@ -3915,27 +3965,29 @@ class GFHApp(tk.Tk):
         wb.save(output_path)
 
         self.set_status(f"Exported employee list: {output_path}")
-        messagebox.showinfo("Export complete", f"Employee list exported:\n{output_path}")
+        QMessageBox.information(self, "Export complete", f"Employee list exported:\n{output_path}")
 
     def refresh_sales_reps_table(self) -> None:
         if not hasattr(self, "rep_tree"):
             return
-        for item in self.rep_tree.get_children():
-            self.rep_tree.delete(item)
-        search = self.rep_search_var.get().strip().lower() if hasattr(self, "rep_search_var") else ""
+        self.rep_tree.setRowCount(0)
+        search = self.rep_search_edit.text().strip().lower() if hasattr(self, "rep_search_edit") else ""
         for row in self.db.sales_reps():
             rep_name = row.get("Rep Name", "")
             phone = row.get("Phone", "")
             if search and search not in rep_name.lower() and search not in phone.lower():
                 continue
-            iid = row.get("RepKey", person_name_key(rep_name))
-            self.rep_tree.insert("", "end", iid=iid, values=(rep_name, phone))
+            iid = self.rep_tree.rowCount()
+            self.rep_tree.insertRow(iid)
+            self.rep_tree.setItem(iid, 0, QTableWidgetItem(rep_name))
+            self.rep_tree.setItem(iid, 1, QTableWidgetItem(phone))
+            self.rep_tree.item(iid, 0).setData(Qt.UserRole, row.get("RepKey", person_name_key(rep_name)))
 
     def save_store_account_from_form(self) -> None:
         try:
             self.db.save_store_account(
-                self.store_district_var.get(),
-                self.store_name_var.get(),
+                self._store_district_combo.currentText(),
+                self.store_name_edit.text(),
                 "",
                 "",
                 "",
@@ -3946,7 +3998,7 @@ class GFHApp(tk.Tk):
             self.populate_status_filters()
             self.populate_audit_filters()
             if self.data_loaded:
-                source_name = os.path.basename(self.inventory_path.get().strip()) if self.inventory_path.get().strip() else ""
+                source_name = os.path.basename(self.inventory_edit.text().strip()) if self.inventory_edit.text().strip() else ""
                 self.status_rows, status_summary = build_inventory_status_rows(
                     self.current_inventory_records,
                     self.current_time_sheet_records,
@@ -3956,18 +4008,22 @@ class GFHApp(tk.Tk):
                 self.status_row_by_key = {r.key: r for r in self.status_rows}
                 self.db.upsert_inventory_status_rows(self.status_rows)
                 self.refresh_status_table()
-            self.set_status(f"Saved store: {self.store_district_var.get()} | {self.store_name_var.get()}")
+            self.set_status(f"Saved store: {self._store_district_combo.currentText()} | {self.store_name_edit.text()}")
         except Exception as exc:
-            messagebox.showerror("Save failed", str(exc))
+            QMessageBox.critical(self, "Save failed", str(exc))
 
     def delete_selected_store_account(self) -> None:
-        selected = self.store_tree.selection() if hasattr(self, "store_tree") else []
-        if not selected:
-            messagebox.showinfo("No selection", "Select a store first.")
+        row = self.store_tree.currentRow() if hasattr(self, "store_tree") else -1
+        if row < 0:
+            QMessageBox.information(self, "No selection", "Select a store first.")
             return
-        if not messagebox.askyesno("Delete store", "Delete the selected store?"):
+        store_key = self.store_tree.item(row, 0).data(Qt.UserRole)
+        if not store_key:
+            QMessageBox.information(self, "No selection", "Select a store first.")
             return
-        self.db.delete_store_account(selected[0])
+        if QMessageBox.question(self, "Delete store", "Delete the selected store?") != QMessageBox.Yes:
+            return
+        self.db.delete_store_account(store_key)
         self.master_store_records = self.db.store_master_records()
         self.refresh_store_accounts_table()
         self.refresh_entry_form_districts()
@@ -3975,298 +4031,375 @@ class GFHApp(tk.Tk):
         self.set_status("Deleted selected store.")
 
     def clear_store_form(self) -> None:
-        self.store_district_var.set("")
-        self.store_name_var.set("")
+        self._store_district_combo.setCurrentIndex(-1)
+        self.store_name_edit.clear()
 
     def on_store_account_select(self, _event=None) -> None:
-        selected = self.store_tree.selection() if hasattr(self, "store_tree") else []
-        if not selected:
+        row = self.store_tree.currentRow() if hasattr(self, "store_tree") else -1
+        if row < 0:
             return
-        store_key = selected[0]
-        for row in self.db.store_accounts():
-            if row.get("StoreKey") == store_key:
-                self.store_district_var.set(row.get("District", ""))
-                self.store_name_var.set(row.get("Store", ""))
+        store_key = self.store_tree.item(row, 0).data(Qt.UserRole)
+        if not store_key:
+            return
+        for acc in self.db.store_accounts():
+            if acc.get("StoreKey") == store_key:
+                self._combo_set(self._store_district_combo, acc.get("District", ""))
+                self.store_name_edit.setText(acc.get("Store", ""))
                 return
 
     def save_sales_rep_from_form(self) -> None:
         try:
-            self.db.save_sales_rep(self.rep_name_var.get(), self.rep_phone_var.get())
+            self.db.save_sales_rep(self.rep_name_edit.text(), self.rep_phone_edit.text())
             self.refresh_sales_reps_table()
-            self.set_status(f"Saved employee phone: {self.rep_name_var.get()} | {self.rep_phone_var.get()}")
+            self.set_status(f"Saved employee phone: {self.rep_name_edit.text()} | {self.rep_phone_edit.text()}")
         except Exception as exc:
-            messagebox.showerror("Save failed", str(exc))
+            QMessageBox.critical(self, "Save failed", str(exc))
 
     def delete_selected_sales_rep(self) -> None:
-        selected = self.rep_tree.selection() if hasattr(self, "rep_tree") else []
-        if not selected:
-            messagebox.showinfo("No selection", "Select an employee first.")
+        row = self.rep_tree.currentRow() if hasattr(self, "rep_tree") else -1
+        if row < 0:
+            QMessageBox.information(self, "No selection", "Select an employee first.")
             return
-        if not messagebox.askyesno("Delete employee", "Delete the selected employee phone record from the database?"):
+        rep_key = self.rep_tree.item(row, 0).data(Qt.UserRole)
+        if not rep_key:
+            QMessageBox.information(self, "No selection", "Select an employee first.")
             return
-        self.db.delete_sales_rep(selected[0])
+        if QMessageBox.question(self, "Delete employee", "Delete the selected employee phone record from the database?") != QMessageBox.Yes:
+            return
+        self.db.delete_sales_rep(rep_key)
         self.refresh_sales_reps_table()
         self.clear_rep_form()
         self.set_status("Deleted selected employee from database.")
 
     def clear_rep_form(self) -> None:
-        self.rep_name_var.set("")
-        self.rep_phone_var.set("")
+        self.rep_name_edit.clear()
+        self.rep_phone_edit.clear()
 
     def on_sales_rep_select(self, _event=None) -> None:
-        selected = self.rep_tree.selection() if hasattr(self, "rep_tree") else []
-        if not selected:
+        row = self.rep_tree.currentRow() if hasattr(self, "rep_tree") else -1
+        if row < 0:
             return
-        rep_key = selected[0]
-        for row in self.db.sales_reps():
-            if row.get("RepKey") == rep_key:
-                self.rep_name_var.set(row.get("Rep Name", ""))
-                self.rep_phone_var.set(row.get("Phone", ""))
+        rep_key = self.rep_tree.item(row, 0).data(Qt.UserRole)
+        if not rep_key:
+            return
+        for rep in self.db.sales_reps():
+            if rep.get("RepKey") == rep_key:
+                self.rep_name_edit.setText(rep.get("Rep Name", ""))
+                self.rep_phone_edit.setText(rep.get("Phone", ""))
                 return
 
-    def _build_dm_tab(self) -> None:
-        # WhatsApp send mode selector at top of tab
-        mode_frame = ttk.LabelFrame(self.dm_tab, text="WhatsApp Send Mode", padding=8)
-        mode_frame.pack(fill="x", pady=(0, 8))
-        mode_row = ttk.Frame(mode_frame)
-        mode_row.pack(fill="x")
-        ttk.Label(mode_row, text="Send reports via:").pack(side="left", padx=(0, 10))
-        self.wa_mode_var = tk.StringVar(value=self.db.get_setting("whatsapp_mode", "desktop"))
-        ttk.Radiobutton(mode_row, text="WhatsApp Desktop App (pyautogui)",
-                        variable=self.wa_mode_var, value="desktop").pack(side="left", padx=(0, 12))
-        ttk.Radiobutton(mode_row, text="WhatsApp Web (browser)",
-                        variable=self.wa_mode_var, value="web").pack(side="left")
-        ttk.Button(mode_frame, text="Save Mode",
-                   command=lambda: self.db.save_setting("whatsapp_mode", self.wa_mode_var.get()) or
-                   self.set_status(f"WhatsApp mode saved: {self.wa_mode_var.get()}")).pack(anchor="w", pady=(6, 0))
 
-        # Side-by-side layout using PanedWindow
-        pw = ttk.PanedWindow(self.dm_tab, orient="horizontal")
-        pw.pack(fill="both", expand=True)
+    # ------------------------------------------------------------
+    # TAB 5: District DMs (WhatsApp send mode, group names, DM tags)
+    # ------------------------------------------------------------
+    def _build_dm_tab(self) -> None:
+        tab_outer = QVBoxLayout(self.dm_tab)
+        tab_outer.setContentsMargins(10, 10, 10, 10)
+
+        # WhatsApp send mode selector at top of tab
+        mode_box = QGroupBox("WhatsApp Send Mode")
+        mrow = QHBoxLayout(mode_box)
+        mrow.addWidget(QLabel("Send reports via:"))
+        self.wa_mode_var = self.db.get_setting("whatsapp_mode", "desktop")
+        self.wa_desktop_radio = QRadioButton("WhatsApp Desktop App (pyautogui)")
+        self.wa_web_radio = QRadioButton("WhatsApp Web (browser)")
+        if self.wa_mode_var == "desktop":
+            self.wa_desktop_radio.setChecked(True)
+        elif self.wa_mode_var == "web":
+            self.wa_web_radio.setChecked(True)
+        self.wa_desktop_radio.toggled.connect(lambda on: on and setattr(self, "wa_mode_var", "desktop"))
+        self.wa_web_radio.toggled.connect(lambda on: on and setattr(self, "wa_mode_var", "web"))
+        mrow.addWidget(self.wa_desktop_radio)
+        mrow.addSpacing(12)
+        mrow.addWidget(self.wa_web_radio)
+        mrow.addSpacing(12)
+        save_mode_btn = QPushButton("Save Mode")
+        save_mode_btn.clicked.connect(
+            lambda: (self.db.save_setting("whatsapp_mode", self.wa_mode_var),
+                     self.set_status(f"WhatsApp mode saved: {self.wa_mode_var}")))
+        save_mode_btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        mrow.addWidget(save_mode_btn)
+        tab_outer.addWidget(mode_box)
+
+        # Side-by-side layout using a splitter (Tk PanedWindow port)
+        splitter = QSplitter(Qt.Horizontal)
+        tab_outer.addWidget(splitter, 1)
 
         # ── Left: WhatsApp Group Names ──────────────────────────────────────
-        left = ttk.Frame(pw, padding=4)
-        pw.add(left, weight=1)
+        left = QWidget()
+        left_l = QVBoxLayout(left)
+        left_l.setContentsMargins(4, 4, 4, 4)
 
-        wg_form = ttk.LabelFrame(left, text="WhatsApp Group Names", padding=8)
-        wg_form.pack(fill="x", pady=(0, 6))
+        wg_form = QGroupBox("WhatsApp Group Names")
+        wg_l = QVBoxLayout(wg_form)
+        wg_form_row = QWidget()
+        wg_row = QHBoxLayout(wg_form_row)
+        wg_row.setContentsMargins(0, 0, 0, 0)
+        wg_row.addWidget(QLabel("District:"))
+        self._wg_district_combo = QComboBox()
+        self._wg_district_combo.addItems(self.db.all_known_districts())
+        self._wg_district_combo.setFixedWidth(130)
+        wg_row.addWidget(self._wg_district_combo)
+        wg_row.addSpacing(8)
+        wg_row.addWidget(QLabel("Group Name:"))
+        self.wg_group_name_edit = QLineEdit()
+        self.wg_group_name_edit.setFixedWidth(200)
+        wg_row.addWidget(self.wg_group_name_edit)
+        wg_row.addStretch(1)
+        wg_l.addWidget(wg_form_row)
+        wg_btn_row = QWidget()
+        wg_btns = QHBoxLayout(wg_btn_row)
+        wg_btns.setContentsMargins(0, 0, 0, 0)
+        for text, fn in (("Save", self.save_whatsapp_group_from_form),
+                         ("Delete", self.delete_selected_whatsapp_group),
+                         ("Clear", self.clear_wg_form)):
+            btn = QPushButton(text)
+            btn.clicked.connect(fn)
+            btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            wg_btns.addWidget(btn)
+        wg_l.addWidget(wg_btn_row)
+        left_l.addWidget(wg_form)
 
-        wg_form_row = ttk.Frame(wg_form)
-        wg_form_row.pack(fill="x")
-        ttk.Label(wg_form_row, text="District:").pack(side="left", padx=(0, 4))
-        self._wg_district_combo = ttk.Combobox(
-            wg_form_row,
-            textvariable=self.wg_district_var,
-            values=self.db.all_known_districts(),
-            width=18,
-        )
-        self._wg_district_combo.pack(side="left", padx=(0, 8))
-        ttk.Label(wg_form_row, text="Group Name:").pack(side="left", padx=(0, 4))
-        ttk.Entry(wg_form_row, textvariable=self.wg_group_name_var, width=28).pack(side="left", padx=(0, 8))
-
-        wg_btn_row = ttk.Frame(wg_form)
-        wg_btn_row.pack(fill="x", pady=(4, 0))
-        ttk.Button(wg_btn_row, text="Save", command=self.save_whatsapp_group_from_form).pack(side="left", padx=(0, 4))
-        ttk.Button(wg_btn_row, text="Delete", command=self.delete_selected_whatsapp_group).pack(side="left", padx=(0, 4))
-        ttk.Button(wg_btn_row, text="Clear", command=self.clear_wg_form).pack(side="left", padx=(0, 4))
-
-        wg_columns = ("district", "group_name")
-        self.wg_tree = ttk.Treeview(left, columns=wg_columns, show="headings", selectmode="browse", height=12)
-        self.wg_tree.heading("district", text="District", command=lambda: self.sort_any_tree(self.wg_tree, "district", False))
-        self.wg_tree.heading("group_name", text="WhatsApp Group Name", command=lambda: self.sort_any_tree(self.wg_tree, "group_name", False))
-        self.wg_tree.column("district", width=160, minwidth=100, anchor="w")
-        self.wg_tree.column("group_name", width=280, minwidth=160, anchor="w")
-        self.wg_tree.pack(fill="both", expand=True)
-        self.wg_tree.bind("<<TreeviewSelect>>", self.on_whatsapp_group_select)
+        self.wg_tree = self._make_table(["District", "WhatsApp Group Name"], [160, 280])
+        self._wire_sorting(self.wg_tree)
+        self.wg_tree.itemSelectionChanged.connect(self.on_whatsapp_group_select)
+        left_l.addWidget(self.wg_tree, 1)
+        splitter.addWidget(left)
 
         # ── Right: District Manager WhatsApp Tags ───────────────────────────
-        right = ttk.Frame(pw, padding=4)
-        pw.add(right, weight=1)
+        right = QWidget()
+        right_l = QVBoxLayout(right)
+        right_l.setContentsMargins(4, 4, 4, 4)
 
-        form = ttk.LabelFrame(right, text="DM WhatsApp Tags", padding=8)
-        form.pack(fill="x", pady=(0, 6))
+        form = QGroupBox("DM WhatsApp Tags")
+        dm_l = QVBoxLayout(form)
+        dm_form_row = QWidget()
+        dm_row = QHBoxLayout(dm_form_row)
+        dm_row.setContentsMargins(0, 0, 0, 0)
+        dm_row.addWidget(QLabel("District:"))
+        self._dm_district_combo = QComboBox()
+        self._dm_district_combo.addItems(self.db.all_known_districts())
+        self._dm_district_combo.setFixedWidth(130)
+        dm_row.addWidget(self._dm_district_combo)
+        dm_row.addSpacing(8)
+        dm_row.addWidget(QLabel("DM Name:"))
+        self.dm_name_edit = QLineEdit()
+        self.dm_name_edit.setFixedWidth(160)
+        dm_row.addWidget(self.dm_name_edit)
+        dm_row.addSpacing(8)
+        dm_row.addWidget(QLabel("Phone:"))
+        self.dm_phone_edit = QLineEdit()
+        self.dm_phone_edit.setFixedWidth(130)
+        dm_row.addWidget(self.dm_phone_edit)
+        dm_row.addStretch(1)
+        dm_l.addWidget(dm_form_row)
+        dm_btn_row = QWidget()
+        dm_btns = QHBoxLayout(dm_btn_row)
+        dm_btns.setContentsMargins(0, 0, 0, 0)
+        for text, fn in (("Save", self.save_district_manager_from_form),
+                         ("Delete", self.delete_selected_district_manager),
+                         ("Clear", self.clear_dm_form)):
+            btn = QPushButton(text)
+            btn.clicked.connect(fn)
+            btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            dm_btns.addWidget(btn)
+        dm_l.addWidget(dm_btn_row)
+        right_l.addWidget(form)
 
-        dm_form_row = ttk.Frame(form)
-        dm_form_row.pack(fill="x")
-        ttk.Label(dm_form_row, text="District:").pack(side="left", padx=(0, 4))
-        self._dm_district_combo = ttk.Combobox(
-            dm_form_row,
-            textvariable=self.dm_district_var,
-            values=self.db.all_known_districts(),
-            width=18,
-        )
-        self._dm_district_combo.pack(side="left", padx=(0, 8))
-        ttk.Label(dm_form_row, text="DM Name:").pack(side="left", padx=(0, 4))
-        ttk.Entry(dm_form_row, textvariable=self.dm_name_var, width=22).pack(side="left", padx=(0, 8))
-        ttk.Label(dm_form_row, text="Phone:").pack(side="left", padx=(0, 4))
-        ttk.Entry(dm_form_row, textvariable=self.dm_phone_var, width=18).pack(side="left", padx=(0, 8))
-
-        dm_btn_row = ttk.Frame(form)
-        dm_btn_row.pack(fill="x", pady=(4, 0))
-        ttk.Button(dm_btn_row, text="Save", command=self.save_district_manager_from_form).pack(side="left", padx=(0, 4))
-        ttk.Button(dm_btn_row, text="Delete", command=self.delete_selected_district_manager).pack(side="left", padx=(0, 4))
-        ttk.Button(dm_btn_row, text="Clear", command=self.clear_dm_form).pack(side="left", padx=(0, 4))
-
-        columns = ("district", "dm_name", "phone")
-        self.dm_tree = ttk.Treeview(right, columns=columns, show="headings", selectmode="browse", height=12)
-        self.dm_tree.heading("district", text="District", command=lambda: self.sort_any_tree(self.dm_tree, "district", False))
-        self.dm_tree.heading("dm_name", text="DM Name", command=lambda: self.sort_any_tree(self.dm_tree, "dm_name", False))
-        self.dm_tree.heading("phone", text="Phone Number", command=lambda: self.sort_any_tree(self.dm_tree, "phone", False))
-        self.dm_tree.column("district", width=160, minwidth=100, anchor="w")
-        self.dm_tree.column("dm_name", width=220, minwidth=120, anchor="w")
-        self.dm_tree.column("phone", width=180, minwidth=120, anchor="w")
-        self.dm_tree.pack(fill="both", expand=True)
-        self.dm_tree.bind("<<TreeviewSelect>>", self.on_district_manager_select)
+        self.dm_tree = self._make_table(["District", "DM Name", "Phone Number"], [160, 220, 180])
+        self._wire_sorting(self.dm_tree)
+        self.dm_tree.itemSelectionChanged.connect(self.on_district_manager_select)
+        right_l.addWidget(self.dm_tree, 1)
+        splitter.addWidget(right)
+        splitter.setStretchFactor(0, 1)
+        splitter.setStretchFactor(1, 1)
 
     def refresh_district_managers_table(self) -> None:
         if not hasattr(self, "dm_tree"):
             return
-        for item in self.dm_tree.get_children():
-            self.dm_tree.delete(item)
+        self.dm_tree.setRowCount(0)
         for row in self.db.district_managers():
             iid = normalize_district(row.get("District", ""))
-            self.dm_tree.insert("", "end", iid=iid, values=(row.get("District", ""), row.get("DM Name", ""), row.get("Phone", "")))
+            r = self.dm_tree.rowCount()
+            self.dm_tree.insertRow(r)
+            self.dm_tree.setItem(r, 0, QTableWidgetItem(row.get("District", "")))
+            self.dm_tree.setItem(r, 1, QTableWidgetItem(row.get("DM Name", "")))
+            self.dm_tree.setItem(r, 2, QTableWidgetItem(row.get("Phone", "")))
+            self.dm_tree.item(r, 0).setData(Qt.UserRole, iid)
 
     def save_district_manager_from_form(self) -> None:
         try:
-            self.db.save_district_manager(self.dm_district_var.get(), self.dm_name_var.get(), self.dm_phone_var.get())
+            self.db.save_district_manager(self._dm_district_combo.currentText(), self.dm_name_edit.text(), self.dm_phone_edit.text())
             self.refresh_district_managers_table()
             self.refresh_entry_form_districts()
-            self.set_status(f"Saved district DM: {self.dm_district_var.get()} | {self.dm_phone_var.get()}")
+            self.set_status(f"Saved district DM: {self._dm_district_combo.currentText()} | {self.dm_phone_edit.text()}")
         except Exception as exc:
-            messagebox.showerror("Save failed", str(exc))
+            QMessageBox.critical(self, "Save failed", str(exc))
 
     def delete_selected_district_manager(self) -> None:
-        selected = self.dm_tree.selection() if hasattr(self, "dm_tree") else []
-        if not selected:
-            messagebox.showinfo("No selection", "Select a district DM first.")
+        row = self.dm_tree.currentRow() if hasattr(self, "dm_tree") else -1
+        if row < 0:
+            QMessageBox.information(self, "No selection", "Select a district DM first.")
             return
-        if not messagebox.askyesno("Delete district DM", "Delete the selected district DM phone record?"):
+        district = self.dm_tree.item(row, 0).data(Qt.UserRole)
+        if not district:
+            QMessageBox.information(self, "No selection", "Select a district DM first.")
             return
-        self.db.delete_district_manager(selected[0])
+        if QMessageBox.question(self, "Delete district DM", "Delete the selected district DM phone record?") != QMessageBox.Yes:
+            return
+        self.db.delete_district_manager(district)
         self.refresh_district_managers_table()
         self.refresh_entry_form_districts()
         self.clear_dm_form()
         self.set_status("Deleted selected district DM.")
 
     def clear_dm_form(self) -> None:
-        self.dm_district_var.set("")
-        self.dm_name_var.set("")
-        self.dm_phone_var.set("")
+        self._dm_district_combo.setCurrentIndex(-1)
+        self.dm_name_edit.clear()
+        self.dm_phone_edit.clear()
 
     def refresh_whatsapp_groups_table(self) -> None:
         if not hasattr(self, "wg_tree"):
             return
-        for item in self.wg_tree.get_children():
-            self.wg_tree.delete(item)
+        self.wg_tree.setRowCount(0)
         for row in self.db.whatsapp_groups():
             iid = normalize_district(row.get("District", ""))
-            self.wg_tree.insert("", "end", iid=iid, values=(row.get("District", ""), row.get("Group Name", "")))
+            r = self.wg_tree.rowCount()
+            self.wg_tree.insertRow(r)
+            self.wg_tree.setItem(r, 0, QTableWidgetItem(row.get("District", "")))
+            self.wg_tree.setItem(r, 1, QTableWidgetItem(row.get("Group Name", "")))
+            self.wg_tree.item(r, 0).setData(Qt.UserRole, iid)
 
     def save_whatsapp_group_from_form(self) -> None:
         try:
-            self.db.save_whatsapp_group(self.wg_district_var.get(), self.wg_group_name_var.get())
+            self.db.save_whatsapp_group(self._wg_district_combo.currentText(), self.wg_group_name_edit.text())
             self.refresh_whatsapp_groups_table()
             self.refresh_entry_form_districts()
-            self.set_status(f"Saved WhatsApp group: {self.wg_district_var.get()} | {self.wg_group_name_var.get()}")
+            self.set_status(f"Saved WhatsApp group: {self._wg_district_combo.currentText()} | {self.wg_group_name_edit.text()}")
         except Exception as exc:
-            messagebox.showerror("Save failed", str(exc))
+            QMessageBox.critical(self, "Save failed", str(exc))
 
     def delete_selected_whatsapp_group(self) -> None:
-        selected = self.wg_tree.selection() if hasattr(self, "wg_tree") else []
-        if not selected:
-            messagebox.showinfo("No selection", "Select a WhatsApp group first.")
+        row = self.wg_tree.currentRow() if hasattr(self, "wg_tree") else -1
+        if row < 0:
+            QMessageBox.information(self, "No selection", "Select a WhatsApp group first.")
             return
-        if not messagebox.askyesno("Delete WhatsApp group", "Delete the selected WhatsApp group record?"):
+        district = self.wg_tree.item(row, 0).data(Qt.UserRole)
+        if not district:
+            QMessageBox.information(self, "No selection", "Select a WhatsApp group first.")
             return
-        self.db.delete_whatsapp_group(selected[0])
+        if QMessageBox.question(self, "Delete WhatsApp group", "Delete the selected WhatsApp group record?") != QMessageBox.Yes:
+            return
+        self.db.delete_whatsapp_group(district)
         self.refresh_whatsapp_groups_table()
         self.refresh_entry_form_districts()
         self.clear_wg_form()
         self.set_status("Deleted selected WhatsApp group.")
 
     def clear_wg_form(self) -> None:
-        self.wg_district_var.set("")
-        self.wg_group_name_var.set("")
+        self._wg_district_combo.setCurrentIndex(-1)
+        self.wg_group_name_edit.clear()
 
     def on_whatsapp_group_select(self, _event=None) -> None:
-        selected = self.wg_tree.selection() if hasattr(self, "wg_tree") else []
-        if not selected:
+        row = self.wg_tree.currentRow() if hasattr(self, "wg_tree") else -1
+        if row < 0:
             return
-        district = selected[0]
-        for row in self.db.whatsapp_groups():
-            if normalize_district(row.get("District", "")) == normalize_district(district):
-                self.wg_district_var.set(row.get("District", ""))
-                self.wg_group_name_var.set(row.get("Group Name", ""))
+        district = self.wg_tree.item(row, 0).data(Qt.UserRole)
+        if not district:
+            return
+        for group in self.db.whatsapp_groups():
+            if normalize_district(group.get("District", "")) == district:
+                self._combo_set(self._wg_district_combo, group.get("District", ""))
+                self.wg_group_name_edit.setText(group.get("Group Name", ""))
                 return
 
     def on_district_manager_select(self, _event=None) -> None:
-        selected = self.dm_tree.selection() if hasattr(self, "dm_tree") else []
-        if not selected:
+        row = self.dm_tree.currentRow() if hasattr(self, "dm_tree") else -1
+        if row < 0:
             return
-        district = selected[0]
-        for row in self.db.district_managers():
-            if normalize_district(row.get("District", "")) == normalize_district(district):
-                self.dm_district_var.set(row.get("District", ""))
-                self.dm_name_var.set(row.get("DM Name", ""))
-                self.dm_phone_var.set(row.get("Phone", ""))
+        district = self.dm_tree.item(row, 0).data(Qt.UserRole)
+        if not district:
+            return
+        for dm in self.db.district_managers():
+            if normalize_district(dm.get("District", "")) == district:
+                self._combo_set(self._dm_district_combo, dm.get("District", ""))
+                self.dm_name_edit.setText(dm.get("DM Name", ""))
+                self.dm_phone_edit.setText(dm.get("Phone", ""))
                 return
 
+    # ------------------------------------------------------------
+    # TAB 6: Excluded Devices
+    # ------------------------------------------------------------
     def _build_exclusion_tab(self) -> None:
-        form = ttk.LabelFrame(self.exclusion_tab, text="Exclude Devices From Variance Images", padding=10)
-        form.pack(fill="x", pady=(0, 8))
-        ttk.Label(form, text="District").grid(row=0, column=0, sticky="w", padx=(0, 6), pady=3)
-        self._exclusion_district_combo = ttk.Combobox(
-            form,
-            textvariable=self.exclusion_district_var,
-            values=self.db.all_known_districts(),
-            width=16,
-        )
-        self._exclusion_district_combo.grid(row=0, column=1, sticky="w", padx=(0, 8), pady=3)
-        ttk.Label(form, text="Product").grid(row=0, column=2, sticky="w", padx=(0, 6), pady=3)
-        ttk.Entry(form, textvariable=self.exclusion_product_var, width=30).grid(row=0, column=3, sticky="w", padx=(0, 12), pady=3)
-        ttk.Label(form, text="IMEI").grid(row=0, column=4, sticky="w", padx=(0, 6), pady=3)
-        imei_entry = ttk.Entry(form, textvariable=self.exclusion_imei_var, width=22)
-        imei_entry.grid(row=0, column=5, sticky="w", padx=(0, 12), pady=3)
-        imei_entry.bind("<FocusOut>", self.lookup_product_for_exclusion_imei)
-        imei_entry.bind("<Return>", self.lookup_product_for_exclusion_imei)
-        ttk.Label(form, text="Comments").grid(row=0, column=6, sticky="w", padx=(0, 6), pady=3)
-        ttk.Entry(form, textvariable=self.exclusion_comments_var, width=36).grid(row=0, column=7, sticky="w", padx=(0, 8), pady=3)
-        ttk.Button(form, text="Find Product", command=self.lookup_product_for_exclusion_imei).grid(row=0, column=8, padx=(0, 4), pady=3)
-        ttk.Button(form, text="Save", command=self.save_device_exclusion_from_form).grid(row=0, column=9, padx=(0, 4), pady=3)
-        ttk.Button(form, text="Update Comment", command=self.update_selected_exclusion_comment).grid(row=0, column=10, padx=(0, 4), pady=3)
-        ttk.Button(form, text="Import XLSX", command=self.import_excluded_imeis_file).grid(row=0, column=11, padx=(0, 4), pady=3)
-        ttk.Button(form, text="Download Template", command=self.download_excluded_imeis_template).grid(row=0, column=13, padx=(0, 4), pady=3)
-        ttk.Button(form, text="Export Excel", command=self.export_excluded_imeis_file).grid(row=0, column=12, padx=(0, 4), pady=3)
-        ttk.Button(form, text="Delete", command=self.delete_selected_device_exclusion).grid(row=0, column=14, padx=(0, 4), pady=3)
-        ttk.Button(form, text="Delete All", command=self.delete_all_device_exclusions_from_ui).grid(row=0, column=15, padx=(0, 4), pady=3)
-        ttk.Button(form, text="Clear", command=self.clear_device_exclusion_form).grid(row=0, column=16, padx=(0, 4), pady=3)
+        tab_outer = QVBoxLayout(self.exclusion_tab)
+        tab_outer.setContentsMargins(10, 10, 10, 10)
 
-        # Search bar for Excluded Devices
-        exclusion_search_box = ttk.Frame(self.exclusion_tab)
-        exclusion_search_box.pack(fill="x", pady=(0, 8))
-        ttk.Label(exclusion_search_box, text="Search:").pack(side="left", padx=(0, 6))
-        exclusion_search_entry = ttk.Entry(exclusion_search_box, textvariable=self.exclusion_search_var, width=40)
-        exclusion_search_entry.pack(side="left", padx=(0, 8))
-        exclusion_search_entry.bind("<KeyRelease>", lambda _e: self.refresh_device_exclusions_table())
-        ttk.Button(exclusion_search_box, text="Clear", command=lambda: (self.exclusion_search_var.set(""), self.refresh_device_exclusions_table())).pack(side="left")
+        form = QGroupBox("Exclude Devices From Variance Images")
+        grid = QGridLayout(form)
+        grid.addWidget(QLabel("District"), 0, 0)
+        self._exclusion_district_combo = QComboBox()
+        self._exclusion_district_combo.addItems(self.db.all_known_districts())
+        self._exclusion_district_combo.setFixedWidth(120)
+        grid.addWidget(self._exclusion_district_combo, 0, 1)
+        grid.addWidget(QLabel("Product"), 0, 2)
+        self.exclusion_product_edit = QLineEdit()
+        self.exclusion_product_edit.setFixedWidth(240)
+        grid.addWidget(self.exclusion_product_edit, 0, 3)
+        grid.addWidget(QLabel("IMEI"), 0, 4)
+        self.exclusion_imei_edit = QLineEdit()
+        self.exclusion_imei_edit.setFixedWidth(180)
+        # Tk bound both <FocusOut> and <Return>; Qt's editingFinished covers both.
+        self.exclusion_imei_edit.editingFinished.connect(self.lookup_product_for_exclusion_imei)
+        grid.addWidget(self.exclusion_imei_edit, 0, 5)
+        grid.addWidget(QLabel("Comments"), 0, 6)
+        self.exclusion_comments_edit = QLineEdit()
+        self.exclusion_comments_edit.setFixedWidth(280)
+        grid.addWidget(self.exclusion_comments_edit, 0, 7)
+        btn_row = QWidget()
+        brow = QHBoxLayout(btn_row)
+        brow.setContentsMargins(0, 0, 0, 0)
+        for text, fn in (("Find Product", self.lookup_product_for_exclusion_imei),
+                         ("Save", self.save_device_exclusion_from_form),
+                         ("Update Comment", self.update_selected_exclusion_comment),
+                         ("Import XLSX", self.import_excluded_imeis_file),
+                         ("Export Excel", self.export_excluded_imeis_file),
+                         ("Download Template", self.download_excluded_imeis_template),
+                         ("Delete", self.delete_selected_device_exclusion),
+                         ("Delete All", self.delete_all_device_exclusions_from_ui),
+                         ("Clear", self.clear_device_exclusion_form)):
+            btn = QPushButton(text)
+            btn.clicked.connect(fn)
+            btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            brow.addWidget(btn)
+        grid.addWidget(btn_row, 1, 0, 1, 8)
+        tab_outer.addWidget(form)
 
-        columns = ("district", "product", "imei", "comments")
-        self.exclusion_tree = ttk.Treeview(self.exclusion_tab, columns=columns, show="headings", selectmode="browse", height=12)
-        self.exclusion_tree.heading("district", text="District", command=lambda: self.sort_any_tree(self.exclusion_tree, "district", False))
-        self.exclusion_tree.heading("product", text="Product", command=lambda: self.sort_any_tree(self.exclusion_tree, "product", False))
-        self.exclusion_tree.heading("imei", text="IMEI", command=lambda: self.sort_any_tree(self.exclusion_tree, "imei", False))
-        self.exclusion_tree.heading("comments", text="Comments", command=lambda: self.sort_any_tree(self.exclusion_tree, "comments", False))
-        self.exclusion_tree.column("district", width=160, minwidth=120, anchor="w")
-        self.exclusion_tree.column("product", width=400, minwidth=160, anchor="w")
-        self.exclusion_tree.column("imei", width=220, minwidth=120, anchor="w")
-        self.exclusion_tree.column("comments", width=420, minwidth=160, anchor="w")
-        self.exclusion_tree.pack(fill="both", expand=True)
-        self.exclusion_tree.bind("<<TreeviewSelect>>", self.on_device_exclusion_select)
-        self.exclusion_tree.bind("<Double-1>", self.edit_selected_exclusion_comment)
+        exclusion_search_box = QWidget()
+        srow = QHBoxLayout(exclusion_search_box)
+        srow.setContentsMargins(0, 0, 0, 0)
+        srow.addWidget(QLabel("Search:"))
+        self.exclusion_search_edit = QLineEdit()
+        self.exclusion_search_edit.setMinimumWidth(290)
+        self.exclusion_search_edit.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.exclusion_search_edit.textChanged.connect(lambda _t: self.refresh_device_exclusions_table())
+        srow.addWidget(self.exclusion_search_edit)
+        clear_btn = QPushButton("Clear")
+        clear_btn.clicked.connect(lambda: (self.exclusion_search_edit.clear(), self.refresh_device_exclusions_table()))
+        srow.addWidget(clear_btn)
+        tab_outer.addWidget(exclusion_search_box)
+
+        self.exclusion_tree = self._make_table(["District", "Product", "IMEI", "Comments"], [160, 400, 220, 420])
+        self._wire_sorting(self.exclusion_tree)
+        self.exclusion_tree.itemSelectionChanged.connect(self.on_device_exclusion_select)
+        self.exclusion_tree.itemDoubleClicked.connect(lambda _item: self.edit_selected_exclusion_comment())
+        tab_outer.addWidget(self.exclusion_tree, 1)
 
     def delete_all_device_exclusions_from_ui(self) -> None:
-        if not messagebox.askyesno("Delete All Exclusions", "Are you sure you want to completely remove ALL device exclusions from the database? This cannot be undone."):
+        if QMessageBox.question(
+                self,
+                "Delete All Exclusions",
+                "Are you sure you want to completely remove ALL device exclusions from the database? This cannot be undone.",
+        ) != QMessageBox.Yes:
             return
         self.db.delete_all_device_exclusions()
         self.refresh_device_exclusions_table()
@@ -4278,9 +4411,8 @@ class GFHApp(tk.Tk):
     def refresh_device_exclusions_table(self) -> None:
         if not hasattr(self, "exclusion_tree"):
             return
-        for item in self.exclusion_tree.get_children():
-            self.exclusion_tree.delete(item)
-        search = self.exclusion_search_var.get().strip().lower() if hasattr(self, "exclusion_search_var") else ""
+        self.exclusion_tree.setRowCount(0)
+        search = self.exclusion_search_edit.text().strip().lower() if hasattr(self, "exclusion_search_edit") else ""
         for row in self.db.device_exclusions():
             district = row.get("District", "")
             product = row.get("Product", "")
@@ -4288,13 +4420,13 @@ class GFHApp(tk.Tk):
             comments = row.get("Comments", "")
             if search and search not in district.lower() and search not in product.lower() and search not in imei.lower() and search not in comments.lower():
                 continue
-            iid = row.get("RuleKey", device_rule_key(district + "|" + product + "|" + imei))
-            self.exclusion_tree.insert(
-                "",
-                "end",
-                iid=iid,
-                values=(district, product, imei, comments),
-            )
+            iid = self.exclusion_tree.rowCount()
+            self.exclusion_tree.insertRow(iid)
+            self.exclusion_tree.setItem(iid, 0, QTableWidgetItem(district))
+            self.exclusion_tree.setItem(iid, 1, QTableWidgetItem(product))
+            self.exclusion_tree.setItem(iid, 2, QTableWidgetItem(imei))
+            self.exclusion_tree.setItem(iid, 3, QTableWidgetItem(comments))
+            self.exclusion_tree.item(iid, 0).setData(Qt.UserRole, row.get("RuleKey", device_rule_key(district + "|" + product + "|" + imei)))
 
     def product_for_imei_from_loaded_rows(self, imei: str) -> str:
         imei_key = device_rule_key(imei)
@@ -4316,29 +4448,29 @@ class GFHApp(tk.Tk):
         return ""
 
     def lookup_product_for_exclusion_imei(self, _event=None):
-        imei = self.exclusion_imei_var.get()
+        imei = self.exclusion_imei_edit.text()
         if not safe_text(imei):
-            return "break"
+            return None
         product = self.product_for_imei_from_loaded_rows(imei)
         if product:
-            self.exclusion_product_var.set(product)
+            self.exclusion_product_edit.setText(product)
             self.set_status(f"Product found for IMEI {imei}: {product}")
         else:
             self.set_status(f"No product found for IMEI {imei}. Product field left unchanged.")
-        return "break"
+        return None
 
     def save_device_exclusion_from_form(self) -> None:
         try:
-            district = self.exclusion_district_var.get()
-            imei = self.exclusion_imei_var.get()
-            product = self.exclusion_product_var.get()
-            comments = self.exclusion_comments_var.get()
+            district = self._exclusion_district_combo.currentText()
+            imei = self.exclusion_imei_edit.text()
+            product = self.exclusion_product_edit.text()
+            comments = self.exclusion_comments_edit.text()
 
             if safe_text(imei) and not safe_text(product):
                 found_product = self.product_for_imei_from_loaded_rows(imei)
                 if found_product:
                     product = found_product
-                    self.exclusion_product_var.set(found_product)
+                    self.exclusion_product_edit.setText(found_product)
 
             # IMEI-ONLY exclusions (user rule 2026-09-15): the IMEI is the
             # exclusion — whole products cannot be excluded. A product-only
@@ -4350,14 +4482,14 @@ class GFHApp(tk.Tk):
                 )
             # IMEI exclusions stay global and ignore district.
             district = ""
-            self.exclusion_district_var.set("")
+            self._exclusion_district_combo.setCurrentIndex(-1)
 
-            selected_key = self.selected_exclusion_key_var.get().strip()
+            selected_key = self.selected_exclusion_key.strip()
             if selected_key:
                 self.db.delete_device_exclusion(selected_key)
 
             self.db.save_device_exclusion(product, imei, comments, district)
-            self.selected_exclusion_key_var.set("")
+            self.selected_exclusion_key = ""
             self.refresh_device_exclusions_table()
             self.refresh_entry_form_districts()
             self.refresh_table()
@@ -4365,49 +4497,51 @@ class GFHApp(tk.Tk):
                 f"Saved exclusion. District: {safe_text(district) or '-'} | Product: {safe_text(product) or '-'} | IMEI: {safe_text(imei) or '-'} | Comments: {safe_text(comments) or '-'}"
             )
         except Exception as exc:
-            messagebox.showerror("Save failed", str(exc))
+            QMessageBox.critical(self, "Save failed", str(exc))
 
     def update_selected_exclusion_comment(self) -> None:
-        selected = self.exclusion_tree.selection() if hasattr(self, "exclusion_tree") else []
-        if not selected:
-            messagebox.showinfo("No selection", "Select an exclusion row first.")
+        row = self.exclusion_tree.currentRow() if hasattr(self, "exclusion_tree") else -1
+        if row < 0:
+            QMessageBox.information(self, "No selection", "Select an exclusion row first.")
             return
-        rule_key = selected[0]
+        rule_key = self.exclusion_tree.item(row, 0).data(Qt.UserRole)
+        if not rule_key:
+            QMessageBox.information(self, "No selection", "Select an exclusion row first.")
+            return
         try:
-            self.db.update_device_exclusion_comment(rule_key, self.exclusion_comments_var.get())
-            self.selected_exclusion_key_var.set(rule_key)
+            self.db.update_device_exclusion_comment(rule_key, self.exclusion_comments_edit.text())
+            self.selected_exclusion_key = rule_key
             self.refresh_device_exclusions_table()
             self.refresh_table()
             self.set_status("Updated selected exclusion comment.")
         except Exception as exc:
-            messagebox.showerror("Update failed", str(exc))
+            QMessageBox.critical(self, "Update failed", str(exc))
 
     def edit_selected_exclusion_comment(self, _event=None):
-        selected = self.exclusion_tree.selection() if hasattr(self, "exclusion_tree") else []
-        if not selected:
-            return "break"
+        row = self.exclusion_tree.currentRow() if hasattr(self, "exclusion_tree") else -1
+        if row < 0:
+            return None
 
-        current_comment = self.exclusion_comments_var.get()
-        new_comment = simpledialog.askstring(
+        current_comment = self.exclusion_comments_edit.text()
+        new_comment, ok = QInputDialog.getText(
+            self,
             "Edit Comments",
             "Enter comments for selected exclusion.",
-            initialvalue=current_comment,
-            parent=self,
+            text=current_comment,
         )
-        if new_comment is None:
-            return "break"
+        if not ok or new_comment is None:
+            return None
 
-        self.exclusion_comments_var.set(new_comment)
+        self.exclusion_comments_edit.setText(new_comment)
         self.update_selected_exclusion_comment()
-        return "break"
+        return None
 
     def import_excluded_imeis_file(self) -> None:
-        path = filedialog.askopenfilename(
-            title="Import Excluded Devices XLSX",
-            filetypes=[
-                ("Excel Files", "*.xlsx *.xlsm *.xls"),
-                ("All Files", "*.*"),
-            ],
+        path, _selected = QFileDialog.getOpenFileName(
+            self,
+            "Import Excluded Devices XLSX",
+            "",
+            "Excel Files (*.xlsx *.xlsm *.xls);;All Files (*.*)",
         )
         if not path:
             return
@@ -4418,11 +4552,11 @@ class GFHApp(tk.Tk):
             if suffix in {".xlsx", ".xlsm", ".xls"}:
                 records = read_xlsx_records(path)
             else:
-                messagebox.showerror("Unsupported file", "Please select an Excel file.")
+                QMessageBox.critical(self, "Unsupported file", "Please select an Excel file.")
                 return
 
             if not records:
-                messagebox.showerror("Empty file", "No exclusion rows found in the selected file.")
+                QMessageBox.critical(self, "Empty file", "No exclusion rows found in the selected file.")
                 return
 
             sample = records[0]
@@ -4432,7 +4566,8 @@ class GFHApp(tk.Tk):
             comments_col = find_column(sample, ["Comments", "Comment", "Notes", "Note", "Reason"])
 
             if not imei_col:
-                messagebox.showerror(
+                QMessageBox.critical(
+                    self,
                     "Missing columns",
                     "Import file needs an IMEI column — exclusions are IMEI-level only. Supported headers: District, Product, IMEI, Comments.",
                 )
@@ -4464,57 +4599,64 @@ class GFHApp(tk.Tk):
 
             self.refresh_device_exclusions_table()
             self.refresh_table()
-            messagebox.showinfo("Import complete", f"Imported {imported} exclusion row(s).\nSkipped {skipped} invalid row(s).\n\nExclusions are IMEI-level only — whole products cannot be excluded. Provide the IMEI(s) of any device that must be hidden.")
+            QMessageBox.information(
+                self,
+                "Import complete",
+                f"Imported {imported} exclusion row(s).\nSkipped {skipped} invalid row(s).\n\nExclusions are IMEI-level only — whole products cannot be excluded. Provide the IMEI(s) of any device that must be hidden.",
+            )
             self.set_status(f"Imported excluded devices. Imported: {imported}. Skipped: {skipped}.")
         except Exception as exc:
             traceback.print_exc()
-            messagebox.showerror("Import failed", str(exc))
+            QMessageBox.critical(self, "Import failed", str(exc))
             self.set_status("Excluded devices import failed.")
 
     def export_excluded_imeis_file(self) -> None:
         rows = self.db.device_exclusions()
         if not rows:
-            messagebox.showinfo("No exclusions", "No excluded devices are saved.")
+            QMessageBox.information(self, "No exclusions", "No excluded devices are saved.")
             return
         stamp = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
         default_name = f"GFH_Excluded_Devices_{stamp}.xlsx"
-        path = filedialog.asksaveasfilename(
-            title="Export Excluded Devices",
-            initialdir=str(EXPORT_DIR),
-            initialfile=default_name,
-            defaultextension=".xlsx",
-            filetypes=[("Excel Files", "*.xlsx")],
+        path, _selected = QFileDialog.getSaveFileName(
+            self,
+            "Export Excluded Devices",
+            str(EXPORT_DIR / default_name),
+            "Excel Files (*.xlsx)",
         )
         if not path:
             return
         output_path = Path(path)
         output_path.parent.mkdir(parents=True, exist_ok=True)
-        
+
         wb = openpyxl.Workbook()
         ws = wb.active
         ws.append(["District", "Product", "IMEI", "Comments"])
         for r_idx, row in enumerate(rows, start=2):
             ws.cell(row=r_idx, column=1, value=row.get("District", ""))
             ws.cell(row=r_idx, column=2, value=row.get("Product", ""))
-            
+
             imei_cell = ws.cell(row=r_idx, column=3, value=row.get("IMEI", ""))
             imei_cell.data_type = 's'
             imei_cell.number_format = '@'
-            
+
             ws.cell(row=r_idx, column=4, value=row.get("Comments", ""))
         wb.save(output_path)
 
         self.set_status(f"Exported excluded devices: {output_path}")
-        messagebox.showinfo("Export complete", f"Excluded devices exported:\n{output_path}")
+        QMessageBox.information(self, "Export complete", f"Excluded devices exported:\n{output_path}")
 
     def delete_selected_device_exclusion(self) -> None:
-        selected = self.exclusion_tree.selection() if hasattr(self, "exclusion_tree") else []
-        if not selected:
-            messagebox.showinfo("No selection", "Select a device exclusion first.")
+        row = self.exclusion_tree.currentRow() if hasattr(self, "exclusion_tree") else -1
+        if row < 0:
+            QMessageBox.information(self, "No selection", "Select a device exclusion first.")
             return
-        if not messagebox.askyesno("Delete exclusion", "Delete the selected device exclusion from the database?"):
+        rule_key = self.exclusion_tree.item(row, 0).data(Qt.UserRole)
+        if not rule_key:
+            QMessageBox.information(self, "No selection", "Select a device exclusion first.")
             return
-        self.db.delete_device_exclusion(selected[0])
+        if QMessageBox.question(self, "Delete exclusion", "Delete the selected device exclusion from the database?") != QMessageBox.Yes:
+            return
+        self.db.delete_device_exclusion(rule_key)
         self.refresh_device_exclusions_table()
         self.refresh_entry_form_districts()
         self.refresh_table()
@@ -4522,24 +4664,26 @@ class GFHApp(tk.Tk):
         self.set_status("Deleted selected device exclusion.")
 
     def clear_device_exclusion_form(self) -> None:
-        self.exclusion_district_var.set("")
-        self.exclusion_product_var.set("")
-        self.exclusion_imei_var.set("")
-        self.exclusion_comments_var.set("")
-        self.selected_exclusion_key_var.set("")
+        self._exclusion_district_combo.setCurrentIndex(-1)
+        self.exclusion_product_edit.clear()
+        self.exclusion_imei_edit.clear()
+        self.exclusion_comments_edit.clear()
+        self.selected_exclusion_key = ""
 
     def on_device_exclusion_select(self, _event=None) -> None:
-        selected = self.exclusion_tree.selection() if hasattr(self, "exclusion_tree") else []
-        if not selected:
+        row = self.exclusion_tree.currentRow() if hasattr(self, "exclusion_tree") else -1
+        if row < 0:
             return
-        rule_key = selected[0]
-        self.selected_exclusion_key_var.set(rule_key)
-        for row in self.db.device_exclusions():
-            if row.get("RuleKey") == rule_key:
-                self.exclusion_district_var.set(row.get("District", ""))
-                self.exclusion_product_var.set(row.get("Product", ""))
-                self.exclusion_imei_var.set(row.get("IMEI", ""))
-                self.exclusion_comments_var.set(row.get("Comments", ""))
+        rule_key = self.exclusion_tree.item(row, 0).data(Qt.UserRole)
+        if not rule_key:
+            return
+        self.selected_exclusion_key = rule_key
+        for row_data in self.db.device_exclusions():
+            if row_data.get("RuleKey") == rule_key:
+                self._combo_set(self._exclusion_district_combo, row_data.get("District", ""))
+                self.exclusion_product_edit.setText(row_data.get("Product", ""))
+                self.exclusion_imei_edit.setText(row_data.get("IMEI", ""))
+                self.exclusion_comments_edit.setText(row_data.get("Comments", ""))
                 return
 
     def filter_excluded_variance_rows(self, rows: List[VarianceRow]) -> List[VarianceRow]:
@@ -4547,33 +4691,28 @@ class GFHApp(tk.Tk):
             return []
         return [row for row in rows if not self.db.is_device_excluded(row.district, row.product, row.imei)]
 
-    def _file_row(self, parent, row: int, label: str, var: tk.StringVar, command) -> None:
-        ttk.Label(parent, text=label, width=30).grid(row=row, column=0, sticky="w", pady=3)
-        ttk.Entry(parent, textvariable=var).grid(row=row, column=1, sticky="ew", pady=3)
-        ttk.Button(parent, text="Browse", command=command).grid(row=row, column=2, padx=(8, 0), pady=3)
-
     def pick_inventory(self) -> None:
-        path = filedialog.askopenfilename(title="Select Inventory_Count_Result_Details", filetypes=[("Excel Files", "*.xlsx *.xlsm *.xls"), ("All Files", "*.*")])
+        path, _selected = QFileDialog.getOpenFileName(
+            self, "Select Inventory_Count_Result_Details", "",
+            "Excel Files (*.xlsx *.xlsm *.xls);;All Files (*.*)")
         if path:
-            self.inventory_path.set(path)
+            self.inventory_edit.setText(path)
 
     def pick_time_sheet(self) -> None:
-        path = filedialog.askopenfilename(title="Select Employee_Time_Sheet", filetypes=[("Excel Files", "*.xlsx *.xlsm *.xls"), ("All Files", "*.*")])
+        path, _selected = QFileDialog.getOpenFileName(
+            self, "Select Employee_Time_Sheet", "",
+            "Excel Files (*.xlsx *.xlsm *.xls);;All Files (*.*)")
         if path:
-            self.time_sheet_path.set(path)
-
-    def set_status(self, text: str) -> None:
-        self.status_text.set(text)
-        self.update_idletasks()
+            self.time_sheet_edit.setText(path)
 
     def load_variances(self) -> None:
-        inventory = self.inventory_path.get().strip()
-        time_sheet = self.time_sheet_path.get().strip()
+        inventory = self.inventory_edit.text().strip()
+        time_sheet = self.time_sheet_edit.text().strip()
         if not inventory or not os.path.exists(inventory):
-            messagebox.showerror("Missing file", "Select Inventory_Count_Result_Details.xlsx first.")
+            QMessageBox.critical(self, "Missing file", "Select Inventory_Count_Result_Details.xlsx first.")
             return
         if not time_sheet or not os.path.exists(time_sheet):
-            messagebox.showerror("Missing file", "Select Employee_Time_Sheet.xlsx first.")
+            QMessageBox.critical(self, "Missing file", "Select Employee_Time_Sheet.xlsx first.")
             return
         try:
             self.clear_current_ui(silent=True)
@@ -4598,7 +4737,7 @@ class GFHApp(tk.Tk):
             self.refresh_status_table()
             self.refresh_table()
 
-            self.summary_text.set(
+            self.summary_text = (
                 f"Inventory Status. Completed: {status_summary['completed']}   Pending: {status_summary['pending']}   "
                 f"Variance Audit: {len(rows)}   SIMs skipped: {variance_summary['skipped_sims']}"
             )
@@ -4609,28 +4748,24 @@ class GFHApp(tk.Tk):
             )
         except Exception as exc:
             traceback.print_exc()
-            messagebox.showerror("Load failed", str(exc))
+            QMessageBox.critical(self, "Load failed", str(exc))
             self.set_status("Load failed. Check the Excel columns and try again.")
 
     def add_store_prompt(self) -> None:
-        district = simpledialog.askstring(
-            "Add Store",
-            "Enter district name.",
-            parent=self,
-        )
-        if district is None:
+        district, ok = QInputDialog.getText(self, "Add Store", "Enter district name.")
+        if not ok or district is None:
             return
         district = normalize_district(district)
         if district == "Unknown":
-            messagebox.showerror("Invalid district", "Please enter a valid district name.")
+            QMessageBox.critical(self, "Invalid district", "Please enter a valid district name.")
             return
 
-        store = simpledialog.askstring("Add Store", "Enter store name.", parent=self)
-        if store is None:
+        store, ok2 = QInputDialog.getText(self, "Add Store", "Enter store name.")
+        if not ok2 or store is None:
             return
         store = display_store(store)
         if not store:
-            messagebox.showerror("Invalid store", "Store name is required.")
+            QMessageBox.critical(self, "Invalid store", "Store name is required.")
             return
 
         self.db.save_store_account(district, store, "", "", "")
@@ -4639,7 +4774,7 @@ class GFHApp(tk.Tk):
         self.refresh_entry_form_districts()
 
         if self.data_loaded:
-            source_name = os.path.basename(self.inventory_path.get().strip()) if self.inventory_path.get().strip() else ""
+            source_name = os.path.basename(self.inventory_edit.text().strip()) if self.inventory_edit.text().strip() else ""
             self.status_rows, status_summary = build_inventory_status_rows(
                 self.current_inventory_records,
                 self.current_time_sheet_records,
@@ -4649,13 +4784,13 @@ class GFHApp(tk.Tk):
             self.status_row_by_key = {r.key: r for r in self.status_rows}
             self.populate_status_filters()
             self.refresh_status_table()
-            self.summary_text.set(
+            self.summary_text = (
                 f"Inventory Audit Status. Completed: {status_summary['completed']}   Pending: {status_summary['pending']}   Variance Audit: {len(self.loaded_keys)}"
             )
         else:
             self.populate_status_filters()
 
-        messagebox.showinfo("Store saved", f"Saved store.\nDistrict: {district}\nStore: {store}")
+        QMessageBox.information(self, "Store saved", f"Saved store.\nDistrict: {district}\nStore: {store}")
         self.set_status(f"Added store: {district} | {store}")
 
     def populate_status_filters(self) -> None:
@@ -4668,21 +4803,27 @@ class GFHApp(tk.Tk):
             if d and d != "Unknown":
                 districts.add(d)
         district_values = ["All Districts"] + sorted(districts)
-        self.status_district_combo["values"] = district_values
-        if self.status_district_filter.get() not in district_values:
-            self.status_district_filter.set("All Districts")
+        current = self.status_district_combo.currentText()
+        self.status_district_combo.blockSignals(True)
+        self.status_district_combo.clear()
+        self.status_district_combo.addItems(district_values)
+        self._combo_set(self.status_district_combo, current if current in district_values else "All Districts")
+        self.status_district_combo.blockSignals(False)
         self.update_status_store_filter_values()
 
     def update_status_store_filter_values(self) -> None:
-        selected_district = self.status_district_filter.get().strip()
+        selected_district = self.status_district_combo.currentText().strip()
         rows = self.status_rows
         if selected_district and selected_district != "All Districts":
             rows = [r for r in rows if normalize_district(r.district) == normalize_district(selected_district)]
         stores = sorted({r.store for r in rows if r.store})
         values = ["All Stores"] + stores
-        self.status_store_combo["values"] = values
-        if self.status_store_filter.get() not in values:
-            self.status_store_filter.set("All Stores")
+        current = self.status_store_combo.currentText()
+        self.status_store_combo.blockSignals(True)
+        self.status_store_combo.clear()
+        self.status_store_combo.addItems(values)
+        self._combo_set(self.status_store_combo, current if current in values else "All Stores")
+        self.status_store_combo.blockSignals(False)
 
     def populate_audit_filters(self) -> None:
         districts = set()
@@ -4695,26 +4836,35 @@ class GFHApp(tk.Tk):
             if d and d != "Unknown":
                 districts.add(d)
         district_values = ["All Districts"] + sorted(districts)
-        self.audit_district_combo["values"] = district_values
-        if self.audit_district_filter.get() not in district_values:
-            self.audit_district_filter.set("All Districts")
+        current = self.audit_district_combo.currentText()
+        self.audit_district_combo.blockSignals(True)
+        self.audit_district_combo.clear()
+        self.audit_district_combo.addItems(district_values)
+        self._combo_set(self.audit_district_combo, current if current in district_values else "All Districts")
+        self.audit_district_combo.blockSignals(False)
         # Also populate the final district combo
         if hasattr(self, "final_district_combo"):
-            self.final_district_combo["values"] = district_values
-            if self.final_district_var.get() not in district_values:
-                self.final_district_var.set("All Districts")
+            final_current = self.final_district_combo.currentText()
+            self.final_district_combo.blockSignals(True)
+            self.final_district_combo.clear()
+            self.final_district_combo.addItems(district_values)
+            self._combo_set(self.final_district_combo, final_current if final_current in district_values else "All Districts")
+            self.final_district_combo.blockSignals(False)
         self.update_audit_store_filter_values()
 
     def update_audit_store_filter_values(self) -> None:
         rows = self.db.get_rows_by_keys(self.loaded_keys) if self.loaded_keys else []
-        district = self.audit_district_filter.get().strip()
+        district = self.audit_district_combo.currentText().strip()
         if district and district != "All Districts":
             rows = [r for r in rows if normalize_district(r.district) == normalize_district(district)]
         stores = sorted({r.store for r in rows if r.store})
         values = ["All Stores"] + stores
-        self.audit_store_combo["values"] = values
-        if self.audit_store_filter.get() not in values:
-            self.audit_store_filter.set("All Stores")
+        current = self.audit_store_combo.currentText()
+        self.audit_store_combo.blockSignals(True)
+        self.audit_store_combo.clear()
+        self.audit_store_combo.addItems(values)
+        self._combo_set(self.audit_store_combo, current if current in values else "All Stores")
+        self.audit_store_combo.blockSignals(False)
 
     def on_status_district_change(self, _event=None) -> None:
         self.update_status_store_filter_values()
@@ -4736,18 +4886,18 @@ class GFHApp(tk.Tk):
 
     def matching_status_rows(self) -> List[InventoryStatusRow]:
         rows = list(self.status_rows)
-        district = self.status_district_filter.get().strip()
-        store = self.status_store_filter.get().strip()
+        district = self.status_district_combo.currentText().strip()
+        store = self.status_store_combo.currentText().strip()
         if district and district != "All Districts":
             rows = [r for r in rows if normalize_district(r.district) == normalize_district(district)]
         if store and store != "All Stores":
             rows = [r for r in rows if r.store == store]
 
-        any_q = safe_text(self.status_search_any_var.get()).lower()
-        district_q = safe_text(self.status_search_district_var.get()).lower()
-        store_q = safe_text(self.status_search_store_var.get()).lower()
-        status_q = safe_text(self.status_search_status_var.get()).lower()
-        rep_q = safe_text(self.status_search_rep_var.get()).lower()
+        any_q = safe_text(self.status_search_any_edit.text()).lower()
+        district_q = safe_text(self.status_search_district_edit.text()).lower()
+        store_q = safe_text(self.status_search_store_edit.text()).lower()
+        status_q = safe_text(self.status_search_status_edit.text()).lower()
+        rep_q = safe_text(self.status_search_rep_edit.text()).lower()
 
         if district_q:
             rows = [r for r in rows if district_q in safe_text(r.district).lower()]
@@ -4770,11 +4920,11 @@ class GFHApp(tk.Tk):
         return rows
 
     def clear_status_search(self) -> None:
-        self.status_search_any_var.set("")
-        self.status_search_district_var.set("")
-        self.status_search_store_var.set("")
-        self.status_search_status_var.set("")
-        self.status_search_rep_var.set("")
+        self.status_search_any_edit.clear()
+        self.status_search_district_edit.clear()
+        self.status_search_store_edit.clear()
+        self.status_search_status_edit.clear()
+        self.status_search_rep_edit.clear()
         self.refresh_status_table()
 
     def status_row_tag(self, row: InventoryStatusRow, state_map: Optional[Dict[str, Dict[str, str]]] = None) -> str:
@@ -4810,8 +4960,7 @@ class GFHApp(tk.Tk):
         self.set_status("Inventory status checkmarks cleared.")
 
     def refresh_status_table(self) -> None:
-        for item in self.status_tree.get_children():
-            self.status_tree.delete(item)
+        self.status_tree.setRowCount(0)
         self.status_key_by_iid.clear()
         if not self.data_loaded:
             return
@@ -4821,58 +4970,47 @@ class GFHApp(tk.Tk):
         for row in rows:
             checkbox = "☑ Send" if row.key in self.status_checked_keys else "☐ Skip"
             tag = self.status_row_tag(row, state_map)
-            iid = self.status_tree.insert("", "end", values=(row.district, row.store, row.status, row.rep_name, checkbox), tags=(tag,))
-            self.status_key_by_iid[iid] = row.key
+            iid = self.status_tree.rowCount()
+            self.status_tree.insertRow(iid)
+            values = (row.district, row.store, row.status, row.rep_name, checkbox)
+            for col, value in enumerate(values):
+                self.status_tree.setItem(iid, col, QTableWidgetItem(str(value)))
+            self._paint_row(self.status_tree, iid, tag)
+            self.status_tree.item(iid, 0).setData(Qt.UserRole, row.key)
+            self.status_key_by_iid[str(iid)] = row.key
         checked = len([r for r in rows if r.key in self.status_checked_keys])
         self.set_status(f"Inventory Status rows shown: {len(rows)}. Checked for send: {checked}.")
 
-    def on_status_tree_click(self, event) -> None:
-        region = self.status_tree.identify("region", event.x, event.y)
-        if region != "cell":
+    def on_status_tree_click(self, item) -> None:
+        if item.column() != 4:  # checkbox column
             return
-        col_id = self.status_tree.identify_column(event.x)
-        columns = self.status_tree["columns"]
-        try:
-            col_name = columns[int(col_id.replace("#", "")) - 1]
-        except Exception:
+        row = item.row()
+        key = self.status_tree.item(row, 0).data(Qt.UserRole)
+        if not key:
             return
-        if col_name != "checkbox":
-            return
-        iid = self.status_tree.identify_row(event.y)
-        if not iid or iid not in self.status_key_by_iid:
-            return
-        key = self.status_key_by_iid[iid]
         if key in self.status_checked_keys:
             self.status_checked_keys.remove(key)
         else:
             self.status_checked_keys.add(key)
         self.refresh_status_table()
 
-    @staticmethod
-    def sort_any_tree(tree, col: str, reverse: bool) -> None:
-        data = [(tree.set(k, col), k) for k in tree.get_children("")]
-        data.sort(reverse=reverse)
-        for index, (_val, k) in enumerate(data):
-            tree.move(k, "", index)
-        tree.heading(col, command=lambda: GFHApp.sort_any_tree(tree, col, not reverse))
-
     def matching_audit_rows(self) -> List[VarianceRow]:
         rows = self.db.get_rows_by_keys(self.loaded_keys) if self.loaded_keys else []
-        if not self.include_cleared.get():
+        if not self.include_cleared_check.isChecked():
             rows = [row for row in rows if not row.cleared]
-        district = self.audit_district_filter.get().strip()
-        store = self.audit_store_filter.get().strip()
+        district = self.audit_district_combo.currentText().strip()
+        store = self.audit_store_combo.currentText().strip()
         if district and district != "All Districts":
             rows = [row for row in rows if normalize_district(row.district) == normalize_district(district)]
         if store and store != "All Stores":
             rows = [row for row in rows if row.store == store]
 
-        any_q = safe_text(self.audit_search_any_var.get()).lower()
-        district_q = safe_text(self.audit_search_district_var.get()).lower()
-        store_q = safe_text(self.audit_search_store_var.get()).lower()
-        product_q = safe_text(self.audit_search_product_var.get()).lower()
-        imei_q = safe_text(self.audit_search_imei_var.get()).lower()
-        rep_q = safe_text(self.audit_search_rep_var.get()).lower()
+        any_q = safe_text(self.audit_search_any_edit.text()).lower()
+        district_q = safe_text(self.audit_search_district_edit.text()).lower()
+        store_q = safe_text(self.audit_search_store_edit.text()).lower()
+        product_q = safe_text(self.audit_search_product_edit.text()).lower()
+        imei_q = safe_text(self.audit_search_imei_edit.text()).lower()
+        rep_q = safe_text(self.audit_search_rep_edit.text()).lower()
 
         if district_q:
             rows = [row for row in rows if district_q in safe_text(row.district).lower()]
@@ -4912,12 +5050,12 @@ class GFHApp(tk.Tk):
         self.set_status("Variance checkmarks cleared.")
 
     def clear_audit_search(self) -> None:
-        self.audit_search_any_var.set("")
-        self.audit_search_district_var.set("")
-        self.audit_search_store_var.set("")
-        self.audit_search_product_var.set("")
-        self.audit_search_imei_var.set("")
-        self.audit_search_rep_var.set("")
+        self.audit_search_any_edit.clear()
+        self.audit_search_district_edit.clear()
+        self.audit_search_store_edit.clear()
+        self.audit_search_product_edit.clear()
+        self.audit_search_imei_edit.clear()
+        self.audit_search_rep_edit.clear()
         self.refresh_table()
 
     def copy_text_to_clipboard(self, text_value: str, status_message: str = "Copied to clipboard.") -> None:
@@ -4925,30 +5063,28 @@ class GFHApp(tk.Tk):
         if not text_value:
             return
         try:
-            self.clipboard_clear()
-            self.clipboard_append(text_value)
-            self.update()
+            QApplication.clipboard().setText(text_value)
             self.set_status(status_message)
         except Exception as exc:
-            messagebox.showerror("Copy failed", str(exc))
+            QMessageBox.critical(self, "Copy failed", str(exc))
 
     def copy_selected_imei(self, event=None) -> None:
-        selected = self.audit_tree.selection() if hasattr(self, "audit_tree") else []
-        if not selected:
-            messagebox.showinfo("No selection", "Select a variance row first.")
-            return "break"
+        rows = sorted({i.row() for i in self.audit_tree.selectedIndexes()}) if hasattr(self, "audit_tree") else []
+        if not rows:
+            QMessageBox.information(self, "No selection", "Select a variance row first.")
+            return None
         imeis: List[str] = []
-        for iid in selected:
-            values = self.audit_tree.item(iid, "values")
-            if len(values) >= 4:
-                imei = safe_text(values[3])
+        for row in rows:
+            imei_item = self.audit_tree.item(row, 3)
+            if imei_item is not None:
+                imei = safe_text(imei_item.text())
                 if imei:
                     imeis.append(imei)
         if not imeis:
-            messagebox.showinfo("No IMEI", "No IMEI found in selected row.")
-            return "break"
+            QMessageBox.information(self, "No IMEI", "No IMEI found in selected row.")
+            return None
         self.copy_text_to_clipboard("\n".join(imeis), f"Copied {len(imeis)} IMEI(s) to clipboard.")
-        return "break"
+        return None
 
     @staticmethod
     def audit_row_tag(row: VarianceRow) -> str:
@@ -4959,12 +5095,11 @@ class GFHApp(tk.Tk):
         return "variance_pending"
 
     def refresh_table(self) -> None:
-        for item in self.audit_tree.get_children():
-            self.audit_tree.delete(item)
+        self.audit_tree.setRowCount(0)
         self.key_by_iid.clear()
 
         if not self.data_loaded:
-            self.summary_text.set("No data loaded")
+            self.summary_text = "No data loaded"
             self.set_status("UI cleared. Select both file locations, then click Load Variances.")
             return
 
@@ -4974,55 +5109,54 @@ class GFHApp(tk.Tk):
         for row in rows:
             clearance = "Cleared" if row.cleared else ("Sent" if row.sent_count else "Not cleared")
             checkbox = "☑ Send" if row.key in self.audit_checked_keys else "☐ Skip"
-            iid = self.audit_tree.insert("", "end", values=(row.district, row.store, row.product, row.imei, row.status, row.rep_name, clearance, checkbox), tags=(self.audit_row_tag(row),))
-            self.key_by_iid[iid] = row.key
+            iid = self.audit_tree.rowCount()
+            self.audit_tree.insertRow(iid)
+            values = (row.district, row.store, row.product, row.imei, row.status, row.rep_name, clearance, checkbox)
+            for col, value in enumerate(values):
+                self.audit_tree.setItem(iid, col, QTableWidgetItem(str(value)))
+            self._paint_row(self.audit_tree, iid, self.audit_row_tag(row))
+            self.audit_tree.item(iid, 0).setData(Qt.UserRole, row.key)
+            self.key_by_iid[str(iid)] = row.key
         cleared_count = sum(1 for r in rows if r.cleared)
         pending_count = sum(1 for r in rows if not r.cleared)
         checked = sum(1 for r in rows if r.key in self.audit_checked_keys)
         self.set_status(f"Variance Audit rows shown: {len(rows)}. Cleared: {cleared_count}. Not cleared: {pending_count}. Checked for send: {checked}.")
 
-    def on_audit_double_click(self, event) -> None:
-        iid = self.audit_tree.identify_row(event.y)
-        if not iid or iid not in self.key_by_iid:
+    def on_audit_double_click(self, _event=None) -> None:
+        rows = sorted({i.row() for i in self.audit_tree.selectedIndexes()})
+        if not rows:
             return
-        self.audit_tree.selection_set(iid)
+        key = self.audit_tree.item(rows[0], 0).data(Qt.UserRole)
+        if not key or key not in self.key_by_iid.values():
+            return
         self.send_selected()
 
-
-    def on_audit_tree_click(self, event) -> None:
-        region = self.audit_tree.identify("region", event.x, event.y)
-        if region != "cell":
+    def on_audit_tree_click(self, item) -> None:
+        row = item.row()
+        key = self.audit_tree.item(row, 0).data(Qt.UserRole)
+        if item.column() == 3:  # IMEI column: click copies the IMEI
+            imei_item = self.audit_tree.item(row, 3)
+            if imei_item is not None:
+                self.copy_text_to_clipboard(imei_item.text(), f"Copied IMEI: {imei_item.text()}")
             return
-        col_id = self.audit_tree.identify_column(event.x)
-        columns = self.audit_tree["columns"]
-        try:
-            col_name = columns[int(col_id.replace("#", "")) - 1]
-        except Exception:
+        if item.column() != 7:  # checkbox column
             return
-        iid = self.audit_tree.identify_row(event.y)
-        if not iid or iid not in self.key_by_iid:
+        if not key:
             return
-        if col_name == "imei":
-            values = self.audit_tree.item(iid, "values")
-            if len(values) >= 4:
-                self.copy_text_to_clipboard(values[3], f"Copied IMEI: {values[3]}")
-            return
-        if col_name != "checkbox":
-            return
-        key = self.key_by_iid[iid]
         if key in self.audit_checked_keys:
             self.audit_checked_keys.remove(key)
         else:
             self.audit_checked_keys.add(key)
         self.refresh_table()
 
-
     def selected_rows(self) -> List[VarianceRow]:
-        keys = [self.key_by_iid[iid] for iid in self.audit_tree.selection() if iid in self.key_by_iid]
+        rows = sorted({i.row() for i in self.audit_tree.selectedIndexes()})
+        keys = [self.audit_tree.item(row, 0).data(Qt.UserRole) for row in rows]
+        keys = [k for k in keys if k]
         return self.db.get_rows_by_keys(keys)
 
     def current_mode_key(self) -> str:
-        label = self.audit_send_mode.get().strip().lower()
+        label = self.audit_send_mode_combo.currentText().strip().lower()
         if label == "store":
             return "store"
         if label in {"sales rep", "rep", "salesperson"}:
@@ -5030,7 +5164,7 @@ class GFHApp(tk.Tk):
         return "district"
 
     def current_status_mode_key(self) -> str:
-        label = self.status_send_mode.get().strip().lower()
+        label = self.status_send_mode_combo.currentText().strip().lower()
         if label == "store":
             return "store"
         if label in {"sales rep", "rep", "salesperson"}:
@@ -5080,63 +5214,63 @@ class GFHApp(tk.Tk):
 
     def send_checked_variances(self) -> None:
         if not self.data_loaded:
-            messagebox.showinfo("Load files first", "Select both file locations and click Load Variances first.")
+            QMessageBox.information(self, "Load files first", "Select both file locations and click Load Variances first.")
             return
         rows = [row for row in self.db.get_rows_by_keys(self.loaded_keys) if row.key in self.audit_checked_keys]
-        rows = [row for row in rows if self.include_cleared.get() or not row.cleared]
+        rows = [row for row in rows if self.include_cleared_check.isChecked() or not row.cleared]
         rows = self.filter_excluded_variance_rows(rows)
         if not rows:
-            messagebox.showinfo("Nothing checked", "Select a district or store so variance rows get checked, then send them.")
+            QMessageBox.information(self, "Nothing checked", "Select a district or store so variance rows get checked, then send them.")
             return
         mode = self.current_mode_key()
         batches = self.grouped_batches(rows, mode)
-        if not messagebox.askyesno("Send checked variances", f"Send {len(rows)} checked variance row(s) in {len(batches)} image batch(es)?"):
+        if QMessageBox.question(self, "Send checked variances", f"Send {len(rows)} checked variance row(s) in {len(batches)} image batch(es)?") != QMessageBox.Yes:
             return
         self._send_rows_thread(rows, mode=mode, manual=True)
 
     def send_selected(self) -> None:
         rows = self.filter_excluded_variance_rows(self.selected_rows())
         if not rows:
-            messagebox.showinfo("No selection", "Select one or more non-excluded variance rows first.")
+            QMessageBox.information(self, "No selection", "Select one or more non-excluded variance rows first.")
             return
         mode = self.current_mode_key()
         self._send_rows_thread(rows, mode=mode, manual=True)
 
     def send_pending(self) -> None:
         if not self.data_loaded:
-            messagebox.showinfo("Load files first", "Select both file locations and click Load Variances first.")
+            QMessageBox.information(self, "Load files first", "Select both file locations and click Load Variances first.")
             return
         mode = self.current_mode_key()
         rows = [row for row in self.db.get_rows_by_keys(self.loaded_keys) if not row.cleared]
-        district = self.audit_district_filter.get().strip()
-        store = self.audit_store_filter.get().strip()
+        district = self.audit_district_combo.currentText().strip()
+        store = self.audit_store_combo.currentText().strip()
         if district and district != "All Districts":
             rows = [row for row in rows if normalize_district(row.district) == normalize_district(district)]
         if store and store != "All Stores":
             rows = [row for row in rows if row.store == store]
         rows = self.filter_excluded_variance_rows(rows)
-        if self.send_only_unsent.get():
+        if self.send_only_unsent_check.isChecked():
             rows = [row for row in rows if not row.last_sent_at]
         if not rows:
-            messagebox.showinfo("Nothing to send", "No pending unsent variances found in the current filter.")
+            QMessageBox.information(self, "Nothing to send", "No pending unsent variances found in the current filter.")
             return
         label = SEND_MODE_LABELS.get(mode, mode.title())
         batches = self.grouped_batches(rows, mode)
-        if not messagebox.askyesno("Send pending", f"Send {len(rows)} pending variance rows in {len(batches)} image batch(es) by {label}?\n\nImages will route to district WhatsApp groups."):
+        if QMessageBox.question(self, "Send pending", f"Send {len(rows)} pending variance rows in {len(batches)} image batch(es) by {label}?\n\nImages will route to district WhatsApp groups.") != QMessageBox.Yes:
             return
         self._send_rows_thread(rows, mode=mode, manual=False)
 
     def send_checked_status(self) -> None:
         if not self.data_loaded:
-            messagebox.showinfo("Load files first", "Select both file locations and click Load Variances first.")
+            QMessageBox.information(self, "Load files first", "Select both file locations and click Load Variances first.")
             return
         rows = [self.status_row_by_key[k] for k in self.status_checked_keys if k in self.status_row_by_key]
         if not rows:
-            messagebox.showinfo("Nothing checked", "Select a district or store so Inventory Audit Status rows get checked, then send them.")
+            QMessageBox.information(self, "Nothing checked", "Select a district or store so Inventory Audit Status rows get checked, then send them.")
             return
         mode = self.current_status_mode_key()
         batches = self.grouped_status_batches(rows, mode)
-        if not messagebox.askyesno("Send Inventory Audit Status", f"Send {len(rows)} inventory status row(s) in {len(batches)} image batch(es)?"):
+        if QMessageBox.question(self, "Send Inventory Audit Status", f"Send {len(rows)} inventory status row(s) in {len(batches)} image batch(es)?") != QMessageBox.Yes:
             return
         thread = threading.Thread(target=self._send_status_rows, args=(rows, mode), daemon=True)
         thread.start()
@@ -5146,7 +5280,7 @@ class GFHApp(tk.Tk):
         return f"Inventory Audit Status as of {today.month}/{today.day}/{today.year}."
 
     def variance_request_message(self, rows: List[VarianceRow]) -> str:
-        seen_phones: set[str] = set()
+        seen_phones: set = set()
         phones: List[str] = []
         missing_names: List[str] = []
 
@@ -5162,7 +5296,6 @@ class GFHApp(tk.Tk):
 
             if phone in seen_phones:
                 continue
-
             seen_phones.add(phone)
             phones.append(whatsapp_mention(phone))
 
@@ -5178,10 +5311,9 @@ class GFHApp(tk.Tk):
 
         return " ".join(phones) + " please share the images of the variances."
 
-
     def pending_inventory_count_message(self, rows: List[InventoryStatusRow]) -> str:
         messages: List[str] = []
-        seen: set[str] = set()
+        seen: set = set()
 
         for row in rows:
             if safe_text(row.status).lower() == "completed":
@@ -5223,9 +5355,9 @@ class GFHApp(tk.Tk):
             "Pending Inventory Stores", "Final Image Path", "WhatsApp Group", "Generated At"
         ]
         ws.append(headers)
-        
+
         imei_col_idx = headers.index("IMEI") + 1
-        
+
         current_row = 2
 
         for row in sorted(self.status_rows, key=lambda r: (r.district, r.store, r.rep_name)):
@@ -5278,7 +5410,7 @@ class GFHApp(tk.Tk):
         try:
             renderer = ImageRenderer()
             sender = WhatsAppSender(status_callback=self.set_status,
-                                    mode=getattr(self, "wa_mode_var", None) and self.wa_mode_var.get() or "desktop")
+                                    mode=getattr(self, "wa_mode_var", None) and self.wa_mode_var or "desktop")
             batches = self.grouped_batches(rows, mode)
             send_mode_for_file = mode
             for batch_title, district, batch_rows in batches:
@@ -5288,18 +5420,20 @@ class GFHApp(tk.Tk):
                     image_path = renderer.render_rows(title, chunk_rows, mode=send_mode_for_file)
                     try:
                         self.set_status(f"Sending {len(chunk_rows)} variance row(s) to {group_name}. {title}.")
+                        _win_state = self._save_window_state()
                         sender.send_image(group_name, image_path, text_message=self.variance_request_message(chunk_rows))
+                        self._restore_window_state(_win_state)
                         self.db.mark_sent(chunk_rows, group_name, title, str(image_path), mode=send_mode_for_file)
                     except Exception as exc:
                         self.db.mark_sent(chunk_rows, group_name, title, str(image_path), mode=send_mode_for_file, error=str(exc))
-                        messagebox.showerror("WhatsApp send failed", f"Image was created but WhatsApp send failed.\n\nGroup: {group_name}\nBatch: {title}\nImage: {image_path}\n\nError: {exc}")
+                        self._worker_dialog("error", "WhatsApp send failed", f"Image was created but WhatsApp send failed.\n\nGroup: {group_name}\nBatch: {title}\nImage: {image_path}\n\nError: {exc}")
                         self.set_status(f"Send failed. Image saved: {image_path}")
                         return
-            self.refresh_table()
+            self._bridge.refresh_audit.emit()
             self.set_status("Variance image sending completed.")
         except Exception as exc:
             traceback.print_exc()
-            messagebox.showerror("Send failed", str(exc))
+            self._worker_dialog("error", "Send failed", str(exc))
             self.set_status("Send failed.")
 
     def _render_status_rows(self, batch_title: str, rows: List[InventoryStatusRow], mode: str = "status") -> Path:
@@ -5426,7 +5560,7 @@ class GFHApp(tk.Tk):
     def _send_status_rows(self, rows: List[InventoryStatusRow], mode: str) -> None:
         try:
             sender = WhatsAppSender(status_callback=self.set_status,
-                                    mode=getattr(self, "wa_mode_var", None) and self.wa_mode_var.get() or "desktop")
+                                    mode=getattr(self, "wa_mode_var", None) and self.wa_mode_var or "desktop")
             batches = self.grouped_status_batches(rows, mode)
             for batch_title, district, batch_rows in batches:
                 group_name = group_name_for_district(district, self.db)
@@ -5434,17 +5568,21 @@ class GFHApp(tk.Tk):
                     title = batch_title if len(batch_rows) <= 28 else f"{batch_title} | Part {chunk_no}"
                     image_path = self._render_status_rows(title, chunk_rows, mode="inventory status")
                     self.set_status(f"Sending Inventory Audit Status with {len(chunk_rows)} row(s) to {group_name}. {title}.")
+                    _win_state = self._save_window_state()
                     sender.send_image(group_name, image_path, text_message=self.inventory_status_message())
+                    self._restore_window_state(_win_state)
                     self.db.mark_status_sent(chunk_rows)
                     pending_message = self.pending_inventory_count_message(chunk_rows)
                     if pending_message:
                         self.set_status(f"Sending incomplete inventory count reminder to {group_name}.")
+                        _win_state2 = self._save_window_state()
                         sender.send_text(group_name, pending_message)
-            self.refresh_status_table()
+                        self._restore_window_state(_win_state2)
+            self._bridge.refresh_status.emit()
             self.set_status("Inventory Audit Status image sending completed.")
         except Exception as exc:
             traceback.print_exc()
-            messagebox.showerror("Send failed", str(exc))
+            self._worker_dialog("error", "Send failed", str(exc))
             self.set_status("Inventory Audit Status send failed.")
 
     @staticmethod
@@ -5553,18 +5691,18 @@ class GFHApp(tk.Tk):
     def send_starting_message(self) -> None:
         """Send 'Please complete an Inventory count in 15 minutes.' to district WhatsApp groups."""
         if not self.data_loaded:
-            messagebox.showinfo("Load files first", "Select both file locations and click Load Variances first.")
+            QMessageBox.information(self, "Load files first", "Select both file locations and click Load Variances first.")
             return
         all_districts = sorted({normalize_district(row.district) for row in self.status_rows if safe_text(row.district)})
         if not all_districts:
-            messagebox.showinfo("No districts", "No district data is available.")
+            QMessageBox.information(self, "No districts", "No district data is available.")
             return
-        selected = self.final_district_var.get().strip()
+        selected = self.final_district_combo.currentText().strip()
         if selected and selected != "All Districts":
             districts = [normalize_district(selected)]
         else:
             districts = all_districts
-        if not messagebox.askyesno("Send starting message", f"Send starting message to {len(districts)} district group(s)?\n\nMessage: Please complete an Inventory count in 15 minutes."):
+        if QMessageBox.question(self, "Send starting message", f"Send starting message to {len(districts)} district group(s)?\n\nMessage: Please complete an Inventory count in 15 minutes.") != QMessageBox.Yes:
             return
         thread = threading.Thread(target=self._send_starting_message_thread, args=(districts,), daemon=True)
         thread.start()
@@ -5572,16 +5710,18 @@ class GFHApp(tk.Tk):
     def _send_starting_message_thread(self, districts: List[str]) -> None:
         try:
             sender = WhatsAppSender(status_callback=self.set_status,
-                                    mode=getattr(self, "wa_mode_var", None) and self.wa_mode_var.get() or "desktop")
+                                    mode=getattr(self, "wa_mode_var", None) and self.wa_mode_var or "desktop")
             message = "Please complete an Inventory count in 15 minutes."
             for district in districts:
                 group_name = group_name_for_district(district, self.db)
                 self.set_status(f"Sending starting message to {group_name}...")
+                _win_state = self._save_window_state()
                 sender.send_text(group_name, message)
+                self._restore_window_state(_win_state)
             self.set_status("Starting message sent to all selected districts.")
         except Exception as exc:
             traceback.print_exc()
-            messagebox.showerror("Send failed", str(exc))
+            self._worker_dialog("error", "Send failed", str(exc))
             self.set_status(f"Starting message send failed: {exc}")
 
     def send_reminder(self, reminder_number: int) -> None:
@@ -5594,30 +5734,31 @@ class GFHApp(tk.Tk):
         if reminder_number not in reminder_messages:
             return
         if not self.data_loaded:
-            messagebox.showinfo("Load files first", "Select both file locations and click Load Variances first.")
+            QMessageBox.information(self, "Load files first", "Select both file locations and click Load Variances first.")
             return
         all_rows = self.db.get_rows_by_keys(self.loaded_keys)
         uncleared_rows = [row for row in all_rows if not row.cleared]
         uncleared_rows = self.filter_excluded_variance_rows(uncleared_rows)
         if not uncleared_rows:
-            messagebox.showinfo("No uncleared variances", "All variances have been cleared. No reminder needed.")
+            QMessageBox.information(self, "No uncleared variances", "All variances have been cleared. No reminder needed.")
             return
         all_districts = sorted({normalize_district(row.district) for row in uncleared_rows if safe_text(row.district)})
         if not all_districts:
-            messagebox.showinfo("No districts", "No district data available for reminders.")
+            QMessageBox.information(self, "No districts", "No district data available for reminders.")
             return
-        selected = self.final_district_var.get().strip()
+        selected = self.final_district_combo.currentText().strip()
         if selected and selected != "All Districts":
             districts = [normalize_district(selected)]
         else:
             districts = all_districts
         message = reminder_messages[reminder_number]
-        if not messagebox.askyesno(
-            f"Send Reminder {reminder_number}",
-            f"Send reminder {reminder_number} to {len(districts)} district group(s)?\n\n"
-            f"Message: {message}\n\n"
-            f"Total {len(uncleared_rows)} uncleared variance row(s).",
-        ):
+        if QMessageBox.question(
+                self,
+                f"Send Reminder {reminder_number}",
+                f"Send reminder {reminder_number} to {len(districts)} district group(s)?\n\n"
+                f"Message: {message}\n\n"
+                f"Total {len(uncleared_rows)} uncleared variance row(s).",
+        ) != QMessageBox.Yes:
             return
         thread = threading.Thread(target=self._send_single_reminder_thread, args=(districts, uncleared_rows, reminder_number, message), daemon=True)
         thread.start()
@@ -5625,7 +5766,7 @@ class GFHApp(tk.Tk):
     def _send_single_reminder_thread(self, districts: List[str], uncleared_rows: List[VarianceRow], reminder_number: int, message: str) -> None:
         try:
             sender = WhatsAppSender(status_callback=self.set_status,
-                                    mode=getattr(self, "wa_mode_var", None) and self.wa_mode_var.get() or "desktop")
+                                    mode=getattr(self, "wa_mode_var", None) and self.wa_mode_var or "desktop")
             for district in districts:
                 district_rows = [row for row in uncleared_rows if normalize_district(row.district) == normalize_district(district)]
                 if not district_rows:
@@ -5636,34 +5777,36 @@ class GFHApp(tk.Tk):
                 if rep_mentions:
                     full_message = f"{rep_mentions} {message}"
                 self.set_status(f"Sending reminder {reminder_number}/3 to {group_name}...")
+                _win_state = self._save_window_state()
                 sender.send_text(group_name, full_message)
+                self._restore_window_state(_win_state)
                 time.sleep(2)
             self.set_status(f"Reminder {reminder_number} sent successfully.")
             try:
-                messagebox.showinfo("Reminder sent", f"Reminder {reminder_number} has been sent to the selected district group(s).")
+                self._worker_dialog("information", "Reminder sent", f"Reminder {reminder_number} has been sent to the selected district group(s).")
             except Exception:
                 pass
         except Exception as exc:
             traceback.print_exc()
-            messagebox.showerror("Send failed", str(exc))
+            self._worker_dialog("error", "Send failed", str(exc))
             self.set_status(f"Reminder {reminder_number} send failed: {exc}")
 
     def send_final_district_result(self) -> None:
         if not self.data_loaded:
-            messagebox.showinfo("Load files first", "Select both file locations and click Load Variances first.")
+            QMessageBox.information(self, "Load files first", "Select both file locations and click Load Variances first.")
             return
         all_districts = sorted({normalize_district(row.district) for row in self.status_rows if safe_text(row.district)})
         if not all_districts:
             all_districts = sorted({normalize_district(row.district) for row in self.db.get_rows_by_keys(self.loaded_keys) if safe_text(row.district)})
         if not all_districts:
-            messagebox.showinfo("No districts", "No district data is available for final sending.")
+            QMessageBox.information(self, "No districts", "No district data is available for final sending.")
             return
-        selected = self.final_district_var.get().strip()
+        selected = self.final_district_combo.currentText().strip()
         if selected and selected != "All Districts":
             districts = [normalize_district(selected)]
         else:
             districts = all_districts
-        if not messagebox.askyesno("Send final district result", f"Send final audit result to {len(districts)} district group(s)?"):
+        if QMessageBox.question(self, "Send final district result", f"Send final audit result to {len(districts)} district group(s)?") != QMessageBox.Yes:
             return
         thread = threading.Thread(target=self._send_final_district_result_thread, args=(districts,), daemon=True)
         thread.start()
@@ -5671,7 +5814,7 @@ class GFHApp(tk.Tk):
     def _send_final_district_result_thread(self, districts: List[str]) -> None:
         final_results: List[Dict[str, str]] = []
         try:
-            sender = WhatsAppSender(self.set_status, mode=getattr(self, "wa_mode_var", None) and self.wa_mode_var.get() or "desktop")
+            sender = WhatsAppSender(self.set_status, mode=getattr(self, "wa_mode_var", None) and self.wa_mode_var or "desktop")
             renderer = ImageRenderer()
             all_rows = self.db.get_rows_by_keys(self.loaded_keys)
             self.set_status("Sending final district audit results...")
@@ -5693,7 +5836,9 @@ class GFHApp(tk.Tk):
                     image_path = self._render_no_variance_image(district)
                     status = "No Variance Found"
                 self.set_status(f"Sending final district result to {group_name}.")
+                _win_state = self._save_window_state()
                 sender.send_image(group_name, image_path, text_message=caption)
+                self._restore_window_state(_win_state)
                 final_results.append({
                     "district": district,
                     "stores": self.format_store_list_caption(sorted({safe_text(r.store) for r in district_rows if safe_text(r.store)})),
@@ -5708,18 +5853,18 @@ class GFHApp(tk.Tk):
             log_path = self.create_full_inventory_audit_log(final_results)
             self.set_status(f"Final district audit result sending completed. Full audit log created: {log_path}")
             try:
-                messagebox.showinfo("Audit log created", f"Full inventory audit log created:\n{log_path}")
+                self._worker_dialog("information", "Audit log created", f"Full inventory audit log created:\n{log_path}")
             except Exception:
                 pass
         except Exception as exc:
             traceback.print_exc()
-            messagebox.showerror("Send failed", str(exc))
+            self._worker_dialog("error", "Send failed", str(exc))
             self.set_status(f"Final district sending failed: {exc}")
 
     def mark_selected(self, cleared: bool) -> None:
         rows = self.selected_rows()
         if not rows:
-            messagebox.showinfo("No selection", "Select one or more variance rows first.")
+            QMessageBox.information(self, "No selection", "Select one or more variance rows first.")
             return
         def _do():
             for row in rows:
@@ -5747,21 +5892,28 @@ class GFHApp(tk.Tk):
     def export_log(self) -> None:
         stamp = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
         default_path = EXPORT_DIR / f"GFH_Variance_Clearance_Log_{stamp}.xlsx"
-        path = filedialog.asksaveasfilename(title="Export Clearance Log", initialdir=str(EXPORT_DIR), initialfile=default_path.name, defaultextension=".xlsx", filetypes=[("Excel Files", "*.xlsx")])
+        path, _selected = QFileDialog.getSaveFileName(
+            self, "Export Clearance Log", str(default_path), "Excel Files (*.xlsx)")
         if not path:
             return
         keys = self.loaded_keys if self.data_loaded else None
         self.db.export_xlsx(Path(path), keys=keys)
         self.set_status(f"Exported clearance log: {path}")
-        messagebox.showinfo("Export complete", f"Log exported:\n{path}")
+        QMessageBox.information(self, "Export complete", f"Log exported:\n{path}")
 
     # ── Cross-instance DB sync ───────────────────────────────────────────────
     def _start_db_sync_poll(self) -> None:
-        """Begin the 2-second mtime-polling loop."""
+        """Begin the 2-second mtime-polling loop (Tk after() -> single-shot
+        QTimer re-armed by _check_db_sync)."""
         self._schedule_db_sync()
 
     def _schedule_db_sync(self) -> None:
-        self._db_sync_after_id = self.after(2000, self._check_db_sync)
+        if getattr(self, "_db_sync_timer", None) is None:
+            self._db_sync_timer = QTimer(self)
+            self._db_sync_timer.setSingleShot(True)
+            self._db_sync_timer.timeout.connect(self._check_db_sync)
+        self._db_sync_after_id = True  # poller-armed marker (Tk after()-handle port)
+        self._db_sync_timer.start(2000)
 
     def _check_db_sync(self) -> None:
         """Called every 2 s.  If another instance modified the DB, refresh GUI."""
@@ -5788,15 +5940,17 @@ class GFHApp(tk.Tk):
             pass
         self._schedule_db_sync()
 
-    def _on_close(self) -> None:
-        """Cancel background loops then destroy the window."""
+    def closeEvent(self, event) -> None:
+        """Cancel the background poll then close (Tk _on_close port)."""
         try:
+            timer = getattr(self, "_db_sync_timer", None)
+            if timer is not None:
+                timer.stop()
             if self._db_sync_after_id is not None:
-                self.after_cancel(self._db_sync_after_id)
                 self._db_sync_after_id = None
         except Exception:
             pass
-        self.destroy()
+        event.accept()
 
     def _db_write(self, fn, *args, **kwargs):
         """Wrap any DB write so the sync poller does not re-trigger on our own write."""
@@ -5822,15 +5976,25 @@ class GFHApp(tk.Tk):
             else:
                 subprocess.Popen(["xdg-open", str(APP_DIR)])
         except Exception as exc:
-            messagebox.showerror("Open folder failed", str(exc))
+            QMessageBox.critical(self, "Open folder failed", str(exc))
+
+
+
 
 def _enable_dpi_awareness() -> None:
-    """Make Windows report physical pixels so winfo_screen* is accurate on
-    high-DPI displays (1080p, 1440p, 2K, 4K, DPI-scaled laptops)."""
+    """AppUserModelID + DPI awareness (Windows).
+
+    Windows groups windows in the taskbar by process/AppUserModelID and
+    needs physical-pixel reporting on high-DPI displays; without the
+    shcore call the UI would render blurry on DPI-scaled laptops."""
     if sys.platform != "win32":
         return
     try:
         import ctypes
+        try:
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("GFH.InventoryAudit")
+        except Exception:
+            pass
         try:
             ctypes.windll.shcore.SetProcessDpiAwareness(1)  # system DPI aware
         except Exception:
@@ -5839,39 +6003,20 @@ def _enable_dpi_awareness() -> None:
         pass
 
 
-def main() -> None:
-    # AppUserModelID MUST be set before GFHApp() — that class inherits
-    # tk.Tk so the window is constructed on instantiation. Setting it
-    # inside __init__ is already too late; Windows ignores it.
-    try:
-        import ctypes
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("GFHTelecom.InventoryAudit")
-    except Exception:
-        pass
-    _enable_dpi_awareness()
-    app = GFHApp()
-    _vp_reveal(app)
-    _close_pyi_splash()
-    app.mainloop()
-
-
 def _vp_hide(win):
     """ANTI-FLASH: keep the window fully transparent while the UI is built, so a
     half-built window never flashes behind the boot splash."""
     try:
-        win.attributes("-alpha", 0.0)
+        win.setWindowOpacity(0.0)
     except Exception:
         pass
 
 def _vp_reveal(win):
     """Show the finished window in one step (called just before the splash closes)."""
     try:
-        win.update_idletasks()
-    except Exception:
-        pass
-    try:
-        win.attributes("-alpha", 1.0)
-        win.lift()
+        win.setWindowOpacity(1.0)
+        win.raise_()
+        win.activateWindow()
     except Exception:
         pass
 
@@ -5886,6 +6031,23 @@ def _close_pyi_splash():
         pyi_splash.close()
     except Exception:
         pass
+
+
+def main() -> None:
+    _enable_dpi_awareness()
+    app = QApplication(sys.argv)
+    from boot_splash_qt import show_boot_splash
+    _boot = show_boot_splash("#e83030")
+    _boot.set_progress(15, "Loading modules...")
+    _check_required_packages(app)
+    _boot.set_progress(40, "Loading interface...")
+    win = MainWindow()
+    _boot.set_progress(88, "Preparing window...")
+    win.show()
+    _vp_reveal(win)
+    _boot.finish(win)
+    _close_pyi_splash()
+    sys.exit(app.exec())
 
 
 if __name__ == "__main__":

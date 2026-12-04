@@ -4,18 +4,16 @@ Static string checks - no tkinter/display needed, CI-safe. The Verge-style
 band texture was REVERTED (it belongs to the Verge apps only); these tests
 lock in the branding changes that were actually requested:
 
-* settings dir prefix is GFH-Telecom (prefix in caps)
+* settings dir is ~/.config/gfh-telecom/<app> (the folder existing installs use)
 * ThemeManager app_name is VidaPay-GFH (no lowercase vidapay-gfh)
-* header_manager keeps the lazy-tkinter import in add_copyright that
-  prevents the frozen-exe NameError
 """
 import pathlib
 import re
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
-THEME_MANAGER = ROOT / "theme_manager.py"
-HEADER_MANAGER = ROOT / "header_manager.py"
+THEME_MANAGER = ROOT / "theme_manager_qt.py"
+HEADER_MANAGER = ROOT / "header_manager_qt.py"
 APP_FILES = [
     ROOT / "GFH_Inventory_Audit.py",
     ROOT / "GFH_Inventory_Audit_Timesheet.py",
@@ -27,10 +25,9 @@ def _source(path):
     return path.read_text(encoding="utf-8")
 
 
-def test_config_dir_uses_caps_prefix():
+def test_config_dir_is_shared_gfh_telecom_folder():
     src = _source(THEME_MANAGER)
-    assert '"GFH-Telecom"' in src
-    assert '"gfh-telecom"' not in src
+    assert '".config", "gfh-telecom", app_name' in src
 
 
 def test_band_texture_reverted():
@@ -39,13 +36,6 @@ def test_band_texture_reverted():
         src = _source(path)
         assert "draw_band_texture" not in src, f"{path.name} still references the band texture"
 
-
-def test_header_manager_keeps_lazy_tkinter_import_in_add_copyright():
-    src = _source(HEADER_MANAGER)
-    assert re.search(
-        r"def add_copyright\(.*?\)\s*:\s*\n(?:.*\n)*?\s*import tkinter as tk",
-        src,
-    ), "add_copyright must import tkinter lazily before using tk"
 
 
 def test_app_uses_vidapay_gfh_app_name():

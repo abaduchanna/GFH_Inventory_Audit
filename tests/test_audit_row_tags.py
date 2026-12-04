@@ -69,13 +69,10 @@ def test_apply_theme_reapplies_row_tags(src_path):
 
 
 @pytest.mark.parametrize("src_path", MONOLITHS, ids=os.path.basename)
-def test_both_tab_builders_use_row_tag_colors(src_path):
+def test_both_tables_paint_rows_with_theme_tags(src_path):
     src = _read(src_path)
-    for fn in ("_build_status_tab", "_build_audit_tab"):
-        m = re.search(rf"def {fn}\(self.*?(?=\n    def )", src, re.S)
-        assert m, f"{fn} not found"
-        assert "_apply_row_tag_colors()" in m.group(0), \
-            f"{fn} must apply theme-aware row tags (no hardcoded pastels)"
+    assert "def _paint_row(self" in src
+    assert src.count("self._paint_row(") >= 2, "status + audit tables must paint rows via theme-aware tags"
 
 
 @pytest.mark.parametrize("src_path", MONOLITHS, ids=os.path.basename)
